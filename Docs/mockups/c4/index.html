@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>C4 — Correction · Maquette Plume AI</title>
+<style>
+  :root {
+    /* Papier & encre */
+    --paper: #FAF7F0;
+    --surface: #FFFFFF;
+    --ink: #1B2430;
+    --ink-2: #55606E;
+    --ink-disabled: #5F6B7A;
+    --line: #E4DED2;
+    --line-strong: #8A93A0;
+
+    /* Actions & états */
+    --green: #1B7F5A;
+    --green-hover: #14664A;
+    --green-soft: #E3F2EA;
+    --amber: #B45309;
+    --amber-ink: #92400E;
+    --amber-soft: #FEF3C7;
+    --red: #B42318;
+    --red-soft: #FDECEA;
+    --blue: #1D5FA8;
+    --blue-soft: #E8F0FA;
+    --focus: #1D5FA8;
+
+    --radius: 16px;
+    --radius-sm: 12px;
+    --shadow: 0 1px 2px rgba(27,36,48,.06), 0 8px 24px rgba(27,36,48,.08);
+    --target: 44px;
+    --action-bar-h: 5.5rem;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --hand: "Segoe Print", "Bradley Hand", "Comic Sans MS", "DejaVu Sans", cursive;
+  }
+  @media (pointer: coarse) { :root { --target: 48px; } }
+
+  * { box-sizing: border-box; }
+  html {
+    background: var(--paper);
+    scroll-padding-bottom: calc(var(--action-bar-h) + env(safe-area-inset-bottom, 0px));
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--paper);
+    overflow-wrap: break-word;
+  }
+  h1, h2, h3 { text-wrap: balance; margin: 0; }
+  p { text-wrap: pretty; }
+  img, svg { display: block; max-inline-size: 100%; }
+  button, input { font: inherit; font-size: max(1rem, 1em); color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .icon { inline-size: 1.25rem; block-size: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Barre du haut */
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: .5rem;
+    padding: .5rem max(.75rem, env(safe-area-inset-left, 0px)) .5rem max(.75rem, env(safe-area-inset-left, 0px));
+    padding-top: max(.5rem, env(safe-area-inset-top, 0px));
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  .icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-inline-size: var(--target); min-block-size: var(--target);
+    padding: .5rem; border: 1px solid transparent; border-radius: 999px;
+    background: transparent; color: var(--ink); cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--line); }
+  .topbar__space { min-inline-size: 0; flex: 1; }
+  .topbar__eyebrow { display: block; font-size: .8125rem; color: var(--ink-2); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar__name { display: block; font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .brand { display: flex; align-items: center; gap: .4rem; font-weight: 700; letter-spacing: -.01em; }
+  .brand svg { color: var(--green); }
+  @media (max-width: 599px) { .brand { display: none; } }
+
+  /* Mise en page */
+  .page {
+    max-inline-size: 72rem;
+    margin-inline: auto;
+    padding: 1rem max(1rem, env(safe-area-inset-left, 0px)) calc(var(--action-bar-h) + 1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  .sheet-head { margin-block-end: 1rem; }
+  .chip {
+    display: inline-flex; align-items: center; gap: .35rem;
+    padding: .25rem .6rem; border-radius: 999px;
+    font-size: .875rem; font-weight: 600; line-height: 1.4;
+  }
+  .chip--amber { background: var(--amber-soft); color: var(--amber-ink); }
+  .chip--green { background: var(--green-soft); color: var(--green-hover); }
+  .chip--blue { background: var(--blue-soft); color: var(--blue); }
+
+  .title-field { margin-block-start: .75rem; max-inline-size: 42rem; }
+  .title-field label { display: block; font-size: .875rem; font-weight: 600; color: var(--ink-2); margin-block-end: .25rem; }
+  .title-field input {
+    inline-size: 100%;
+    min-block-size: var(--target);
+    padding: .55rem .75rem;
+    font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em;
+    background: var(--surface);
+    border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  }
+  .sheet-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-block-start: .5rem; font-size: .875rem; color: var(--ink-2); }
+
+  /* Éditeur : 1 colonne (téléphone), 2 colonnes (ordinateur) */
+  .editor-wrap { container: editor / inline-size; }
+  .editor { display: grid; gap: 1rem; align-items: start; }
+  @container editor (inline-size > 56rem) {
+    .editor { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem; }
+    .photo-col { position: sticky; top: 5.25rem; }
+    .photo-frame { max-block-size: calc(100dvh - 11rem); }
+  }
+
+  /* Photo de la feuille (simulée) */
+  .photo-frame {
+    position: relative;
+    display: grid; place-items: center;
+    aspect-ratio: 3 / 4;
+    padding: 1rem;
+    border-radius: var(--radius);
+    background: linear-gradient(145deg, #C9A87C 0%, #B08E62 55%, #9C7A50 100%);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .photo-paper {
+    inline-size: min(86%, 24rem);
+    aspect-ratio: 210 / 297;
+    padding: 7% 8%;
+    background: repeating-linear-gradient(#FFFEFA, #FFFEFA 1.85rem, #DFE6EC 1.85rem, #DFE6EC 1.9rem);
+    border-radius: 2px;
+    box-shadow: 0 10px 24px rgba(27,36,48,.28), 0 1px 2px rgba(27,36,48,.2);
+    transform: rotate(-1.6deg);
+    font-family: var(--hand);
+    color: #1F2A44;
+    overflow: hidden;
+  }
+  .photo-paper__title { font-size: clamp(.8rem, 2.2cqi, 1.15rem); font-weight: 700; text-align: center; text-decoration: underline; letter-spacing: .03em; }
+  .photo-paper__sub { font-size: clamp(.6rem, 1.5cqi, .8rem); text-align: center; margin-block: .15rem .6rem; }
+  .photo-paper ol { margin: 0; padding-inline-start: 1.25rem; font-size: clamp(.62rem, 1.7cqi, .95rem); line-height: 1.9rem; }
+  .photo-paper li { padding-inline-start: .1rem; }
+  .photo-tools {
+    position: absolute; inset-block-start: .75rem; inset-inline-end: .75rem;
+    display: flex; gap: .25rem;
+  }
+  .on-photo {
+    display: inline-flex; align-items: center; gap: .35rem;
+    min-block-size: var(--target); padding: .4rem .75rem;
+    font-size: .9375rem; font-weight: 600;
+    color: var(--ink); background: color-mix(in srgb, var(--surface) 94%, transparent);
+    border: 1px solid rgba(27,36,48,.18); border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(27,36,48,.2);
+    cursor: pointer;
+  }
+  .on-photo:hover { background: var(--surface); }
+
+  /* Liste des lignes */
+  .lines-panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: .75rem;
+  }
+  .lines-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .25rem .25rem .75rem; }
+  .lines-head h2 { font-size: 1rem; }
+  .lines-hint { font-size: .875rem; color: var(--ink-2); margin: .25rem 0 0; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+    min-block-size: var(--target); padding: .55rem 1rem;
+    font-weight: 600; border-radius: 999px; cursor: pointer;
+    border: 1px solid transparent; background: transparent; color: var(--ink);
+    text-decoration: none;
+  }
+  .btn--ghost { border-color: var(--line-strong); background: var(--surface); }
+  .btn--ghost:hover { background: var(--paper); }
+  .btn--primary { background: var(--green); color: #FFFFFF; padding-inline: 1.35rem; }
+  .btn--primary:hover { background: var(--green-hover); }
+  .btn--quiet { color: var(--green-hover); padding-inline: .6rem; }
+  .btn--quiet:hover { background: var(--green-soft); }
+  .btn--small { min-block-size: 2.75rem; padding: .35rem .75rem; font-size: .9375rem; }
+
+  .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+  .line-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center; gap: .35rem;
+    padding: .35rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .line-row--doubt {
+    background: var(--amber-soft);
+    border-color: var(--amber);
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+  }
+  .line-grip { display: grid; place-items: center; inline-size: 1.5rem; color: var(--line-strong); cursor: grab; }
+  .line-grip .icon { inline-size: 1.1rem; block-size: 1.1rem; }
+  .line-num { inline-size: 1.6rem; text-align: center; font-size: .875rem; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .line-main { min-inline-size: 0; }
+  .line-main input {
+    inline-size: 100%;
+    min-block-size: var(--target);
+    padding: .45rem .6rem;
+    font-weight: 600; letter-spacing: .01em;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+  }
+  .line-row--doubt input { border-color: var(--amber); }
+  .line-flag {
+    display: inline-flex; align-items: center; gap: .25rem;
+    margin-block-start: .2rem; padding-inline: .15rem;
+    font-size: .8125rem; font-weight: 600; color: var(--amber-ink);
+  }
+  .line-flag .icon { inline-size: 1rem; block-size: 1rem; }
+  .line-flag:empty { display: none; }
+  .line-del {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-inline-size: var(--target); min-block-size: var(--target);
+    color: var(--ink-2); background: transparent; border: 0; border-radius: 999px; cursor: pointer;
+  }
+  .line-del:hover { background: var(--red-soft); color: var(--red); }
+
+  @media (max-width: 30rem) {
+    .line-num { display: none; }
+    .line-row, .line-row--doubt { grid-template-columns: auto minmax(0, 1fr) auto; gap: .25rem; padding: .3rem .25rem; }
+    .line-main input { padding-inline: .5rem; }
+  }
+
+  .lines-foot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; margin-block-start: .75rem; padding: .25rem; }
+  .save-state { display: inline-flex; align-items: center; gap: .35rem; font-size: .875rem; color: var(--ink-2); }
+  .save-state .icon { inline-size: 1rem; block-size: 1rem; color: var(--green); }
+
+  /* Barre d'action collée en bas */
+  .action-bar {
+    position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+    padding: .75rem max(1rem, env(safe-area-inset-right, 0px)) max(.75rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line);
+  }
+  .action-bar__note { display: flex; align-items: center; gap: .4rem; font-size: .875rem; color: var(--ink-2); max-inline-size: 34ch; }
+  .action-bar__note .icon { inline-size: 1.1rem; block-size: 1.1rem; flex: none; }
+  @media (max-width: 479px) { .action-bar__note { display: none; } .action-bar .btn--primary { inline-size: 100%; } }
+
+  /* Dialogues natifs */
+  dialog {
+    padding: 0; border: 0; border-radius: var(--radius);
+    max-inline-size: min(92vw, 46rem); max-block-size: 92dvh;
+    background: var(--surface); color: var(--ink);
+    box-shadow: 0 24px 64px rgba(27,36,48,.35);
+  }
+  dialog:modal { overscroll-behavior: contain; }
+  dialog::backdrop { background: rgba(15,23,32,.72); overflow: hidden; overscroll-behavior: contain; }
+  .dialog-zoom { inline-size: min(92vw, 44rem); }
+  .dialog-zoom__head, .dialog-confirm__body { padding: 1rem 1.25rem; }
+  .dialog-zoom__head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-bottom: 1px solid var(--line); }
+  .dialog-zoom__head h1 { font-size: 1.0625rem; }
+  .zoom-stage {
+    display: grid; place-items: center;
+    block-size: min(66dvh, 34rem);
+    padding: 1rem;
+    background: linear-gradient(145deg, #C9A87C 0%, #B08E62 55%, #9C7A50 100%);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .zoom-stage .photo-paper {
+    flex: none;
+    inline-size: min(78%, 20rem);
+    transform: rotate(-1.6deg) scale(var(--zoom, 1));
+    transition: transform .18s ease-out;
+    font-size: 1rem;
+  }
+  .zoom-bar { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; padding: .75rem 1rem max(.75rem, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+  .dialog-confirm { inline-size: min(92vw, 26rem); }
+  .dialog-confirm h1 { font-size: 1.1875rem; margin-block-end: .5rem; }
+  .dialog-confirm p { margin: 0 0 .5rem; color: var(--ink-2); }
+  .dialog-confirm__actions { display: flex; flex-wrap: wrap-reverse; gap: .5rem; justify-content: flex-end; padding: 0 1.25rem 1.25rem; }
+  .dialog-confirm__actions .btn { flex: 1 1 auto; }
+</style>
+</head>
+<body>
+
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 18l-6-6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 13 4 4L19 7"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20 4c-6 0-11 4-12 10l-4 5M8 14h6M10 10h6"/><path d="m14 14 5-5"/></symbol>
+</svg>
+
+<header class="topbar">
+  <button class="icon-btn" type="button" aria-label="Retour aux feuilles de l’espace">
+    <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>
+  </button>
+  <div class="topbar__space">
+    <span class="topbar__eyebrow">Réunion de quartier · Feuilles</span>
+    <span class="topbar__name">Correction de la feuille</span>
+  </div>
+  <span class="brand" aria-hidden="true">
+    <svg class="icon" style="inline-size:1.5rem;block-size:1.5rem"><use href="#i-feather"/></svg>
+    Plume AI
+  </span>
+</header>
+
+<main class="page">
+  <div class="sheet-head">
+    <span class="chip chip--amber" id="status-chip">
+      <svg class="icon" style="inline-size:1rem;block-size:1rem" aria-hidden="true"><use href="#i-alert"/></svg>
+      <span id="status-text">2 lignes à vérifier sur 8</span>
+    </span>
+    <div class="title-field">
+      <label for="sheet-title">Titre de la feuille</label>
+      <input id="sheet-title" name="sheet-title" type="text" value="Liste des présents — 12 janvier" autocomplete="off">
+    </div>
+    <p class="sheet-meta">
+      <span>Ajoutée par NGUÉMÉ ANDRÉ</span><span aria-hidden="true">·</span><span>12 janvier 2026</span>
+    </p>
+  </div>
+
+  <div class="editor-wrap">
+  <div class="editor">
+    <section class="photo-col" aria-label="Photo de la feuille">
+      <div class="photo-frame">
+        <div class="photo-paper" aria-hidden="true">
+          <div class="photo-paper__title">LISTE DES PRÉSENTS</div>
+          <div class="photo-paper__sub">Réunion du 12 janvier 2026</div>
+          <ol>
+            <li>NGUÉMÉ ANDRÉ</li>
+            <li>MBARGA-ONANA PAUL</li>
+            <li>FOTSO JEAN</li>
+            <li>NANA CLAIRE</li>
+            <li>ESSOMBA MARIE</li>
+            <li>TCHOUAMOU YANNICK</li>
+            <li>ABEGA SOPHIE</li>
+            <li>KAMGA OLIVIER</li>
+          </ol>
+        </div>
+        <div class="photo-tools">
+          <button class="on-photo" type="button" command="show-modal" commandfor="photo-dialog" id="open-zoom">
+            <svg class="icon" aria-hidden="true"><use href="#i-zoom"/></svg>
+            Agrandir
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="lines-panel" aria-labelledby="lines-title">
+      <div class="lines-head">
+        <div>
+          <h2 id="lines-title">Lignes extraites</h2>
+          <p class="lines-hint">Corrigez les lignes surlignées, puis validez.</p>
+        </div>
+        <button class="btn btn--ghost btn--small" type="button" id="add-line">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+          Ajouter une ligne
+        </button>
+      </div>
+
+      <ol class="lines" id="lines">
+        <li class="line-row">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">1</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l1">Ligne 1</label>
+            <input id="l1" type="text" value="NGUÉMÉ ANDRÉ" autocomplete="off" spellcheck="false">
+            <span class="line-flag" aria-live="polite"></span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 1"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row line-row--doubt">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">2</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l2">Ligne 2, à vérifier</label>
+            <input id="l2" type="text" value="MBARGA-ONANA PAUL" autocomplete="off" spellcheck="false" aria-describedby="f2">
+            <span class="line-flag" id="f2" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>À vérifier sur la photo</span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 2"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">3</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l3">Ligne 3</label>
+            <input id="l3" type="text" value="FOTSO JEAN" autocomplete="off" spellcheck="false">
+            <span class="line-flag" aria-live="polite"></span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 3"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">4</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l4">Ligne 4</label>
+            <input id="l4" type="text" value="NANA CLAIRE" autocomplete="off" spellcheck="false">
+            <span class="line-flag" aria-live="polite"></span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 4"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row line-row--doubt">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">5</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l5">Ligne 5, à vérifier</label>
+            <input id="l5" type="text" value="ESSOMBA MARIE" autocomplete="off" spellcheck="false" aria-describedby="f5">
+            <span class="line-flag" id="f5" aria-live="polite"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>À vérifier sur la photo</span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 5"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">6</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l6">Ligne 6</label>
+            <input id="l6" type="text" value="TCHOUAMOU YANNICK" autocomplete="off" spellcheck="false">
+            <span class="line-flag" aria-live="polite"></span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 6"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">7</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l7">Ligne 7</label>
+            <input id="l7" type="text" value="ABEGA SOPHIE" autocomplete="off" spellcheck="false">
+            <span class="line-flag" aria-live="polite"></span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 7"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+        <li class="line-row">
+          <span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>
+          <span class="line-num" aria-hidden="true">8</span>
+          <div class="line-main">
+            <label class="visually-hidden" for="l8">Ligne 8</label>
+            <input id="l8" type="text" value="KAMGA OLIVIER" autocomplete="off" spellcheck="false">
+            <span class="line-flag" aria-live="polite"></span>
+          </div>
+          <button class="line-del" type="button" aria-label="Supprimer la ligne 8"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </li>
+      </ol>
+
+      <div class="lines-foot">
+        <span class="save-state" id="save-state">
+          <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+          <span id="save-text">Enregistré automatiquement</span>
+        </span>
+        <button class="btn btn--quiet btn--small" type="button" id="add-line-2">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+          Ajouter une ligne
+        </button>
+      </div>
+    </section>
+  </div>
+  </div>
+</main>
+
+<div class="action-bar">
+  <p class="action-bar__note">
+    <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
+    <span>La photo sera supprimée après validation. Le texte reste modifiable.</span>
+  </p>
+  <button class="btn btn--primary" type="button" command="show-modal" commandfor="confirm-dialog" id="validate-btn">
+    <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+    Valider la feuille
+  </button>
+</div>
+
+<!-- Agrandir la photo -->
+<dialog id="photo-dialog" class="dialog-zoom" aria-labelledby="zoom-title">
+  <div class="dialog-zoom__head">
+    <h1 id="zoom-title">Photo de la feuille</h1>
+    <form method="dialog">
+      <button class="icon-btn" type="submit" aria-label="Fermer l’agrandissement" autofocus>
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </form>
+  </div>
+  <div class="zoom-stage" id="zoom-stage" tabindex="0" role="region" aria-label="Photo agrandie, défilable">
+    <div class="photo-paper" id="zoom-paper" aria-hidden="true">
+      <div class="photo-paper__title">LISTE DES PRÉSENTS</div>
+      <div class="photo-paper__sub">Réunion du 12 janvier 2026</div>
+      <ol>
+        <li>NGUÉMÉ ANDRÉ</li>
+        <li>MBARGA-ONANA PAUL</li>
+        <li>FOTSO JEAN</li>
+        <li>NANA CLAIRE</li>
+        <li>ESSOMBA MARIE</li>
+        <li>TCHOUAMOU YANNICK</li>
+        <li>ABEGA SOPHIE</li>
+        <li>KAMGA OLIVIER</li>
+      </ol>
+    </div>
+  </div>
+  <div class="zoom-bar">
+    <button class="btn btn--ghost btn--small" type="button" id="zoom-out" aria-label="Réduire le zoom">
+      <svg class="icon" aria-hidden="true"><use href="#i-zoom"/></svg>
+      Réduire
+    </button>
+    <button class="btn btn--ghost btn--small" type="button" id="zoom-in" aria-label="Agrandir le zoom">
+      <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+      Agrandir
+    </button>
+    <span class="chip chip--blue" id="zoom-level" aria-live="polite">100 %</span>
+  </div>
+</dialog>
+
+<!-- Confirmation C5 -->
+<dialog id="confirm-dialog" class="dialog-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+  <div class="dialog-confirm__body">
+    <h1 id="confirm-title">Valider cette feuille ?</h1>
+    <p id="confirm-desc">La photo sera supprimée. Vous pourrez encore modifier le texte si vous en avez le droit.</p>
+  </div>
+  <form method="dialog" class="dialog-confirm__actions">
+    <button class="btn btn--ghost" type="submit" value="cancel" autofocus>Continuer à corriger</button>
+    <button class="btn btn--primary" type="submit" value="validate">Valider</button>
+  </form>
+</dialog>
+
+<script>
+  // Repli pour les navigateurs sans Invoker Commands.
+  if (!('commandForElement' in HTMLButtonElement.prototype)) {
+    document.querySelectorAll('[command="show-modal"]').forEach((btn) => {
+      btn.addEventListener('click', () => document.getElementById(btn.getAttribute('commandfor'))?.showModal());
+    });
+  }
+
+  // Repli pour les navigateurs sans closedby : clic en dehors = fermer.
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    for (const dialog of document.querySelectorAll('dialog')) {
+      const outside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+      dialog.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) dialog.close(); });
+    }
+  }
+
+  const lines = document.getElementById('lines');
+  const statusText = document.getElementById('status-text');
+  const saveText = document.getElementById('save-text');
+  let saveTimer;
+
+  function renumber() {
+    [...lines.children].forEach((row, i) => {
+      const n = i + 1;
+      row.querySelector('.line-num').textContent = n;
+      const input = row.querySelector('input');
+      input.id = 'l' + n;
+      row.querySelector('label').htmlFor = 'l' + n;
+      row.querySelector('.line-del').setAttribute('aria-label', 'Supprimer la ligne ' + n);
+    });
+    updateStatus();
+  }
+
+  function updateStatus() {
+    const rows = [...lines.children];
+    const doubt = rows.filter((r) => r.classList.contains('line-row--doubt')).length;
+    if (rows.length === 0) {
+      statusText.textContent = 'Aucune ligne';
+    } else if (doubt === 0) {
+      statusText.textContent = 'Toutes les lignes sont vérifiées — ' + rows.length + ' au total';
+      document.getElementById('status-chip').className = 'chip chip--green';
+      document.getElementById('status-chip').querySelector('use').setAttribute('href', '#i-check');
+    } else {
+      statusText.textContent = doubt + (doubt > 1 ? ' lignes à vérifier sur ' : ' ligne à vérifier sur ') + rows.length;
+      document.getElementById('status-chip').className = 'chip chip--amber';
+      document.getElementById('status-chip').querySelector('use').setAttribute('href', '#i-alert');
+    }
+  }
+
+  function markSaved() {
+    saveText.textContent = 'Enregistrement…';
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveText.textContent = 'Enregistré automatiquement'; }, 500);
+  }
+
+  // Corriger une ligne douteuse la marque comme vérifiée.
+  lines.addEventListener('input', (e) => {
+    const input = e.target.closest('input');
+    if (!input) return;
+    const row = input.closest('.line-row');
+    if (row.classList.contains('line-row--doubt')) {
+      row.classList.remove('line-row--doubt');
+      const flag = row.querySelector('.line-flag');
+      flag.textContent = '';
+      input.removeAttribute('aria-describedby');
+    }
+    markSaved();
+    updateStatus();
+  });
+
+  // Supprimer une ligne.
+  lines.addEventListener('click', (e) => {
+    const del = e.target.closest('.line-del');
+    if (!del) return;
+    del.closest('.line-row').remove();
+    renumber();
+    markSaved();
+  });
+
+  function addLine() {
+    const li = document.createElement('li');
+    li.className = 'line-row';
+    li.innerHTML =
+      '<span class="line-grip" aria-hidden="true"><svg class="icon"><use href="#i-grip"/></svg></span>' +
+      '<span class="line-num" aria-hidden="true"></span>' +
+      '<div class="line-main"><label class="visually-hidden"></label>' +
+      '<input type="text" value="" autocomplete="off" spellcheck="false">' +
+      '<span class="line-flag" aria-live="polite"></span></div>' +
+      '<button class="line-del" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>';
+    lines.append(li);
+    renumber();
+    li.querySelector('input').focus();
+    markSaved();
+  }
+  document.getElementById('add-line').addEventListener('click', addLine);
+  document.getElementById('add-line-2').addEventListener('click', addLine);
+
+  // Zoom dans l'agrandissement.
+  const zoomPaper = document.getElementById('zoom-paper');
+  const zoomLevel = document.getElementById('zoom-level');
+  let zoom = 1;
+  function applyZoom() {
+    zoomPaper.style.setProperty('--zoom', zoom);
+    zoomLevel.textContent = Math.round(zoom * 100) + ' %';
+  }
+  document.getElementById('zoom-in').addEventListener('click', () => { zoom = Math.min(2.5, zoom + 0.25); applyZoom(); });
+  document.getElementById('zoom-out').addEventListener('click', () => { zoom = Math.max(0.75, zoom - 0.25); applyZoom(); });
+  document.getElementById('photo-dialog').addEventListener('close', () => { zoom = 1; applyZoom(); });
+
+  updateStatus();
+</script>
+</body>
+</html>
