@@ -2,27 +2,58 @@
 
 Plume AI transforme les photos de feuilles manuscrites (listes de noms, tableaux simples) en données numériques propres, corrigeables et exportables.
 
-Interface web responsive (téléphone et ordinateur) construite avec Next.js, TypeScript et Tailwind CSS.
+Interface web responsive (téléphone et ordinateur) construite avec Next.js, TypeScript et Tailwind CSS. Back-end intégré : PostgreSQL, comptes, espaces partagés, lecture IA, exports réels.
 
 ## Démarrer
 
 ```bash
 npm install
+cp .env.example .env.local      # renseigner DATABASE_URL, SIGNING_SECRET, AI_*…
+npm run db:migrate              # crée les tables (db/migrations)
 npm run dev
 ```
 
 Ouvrir [http://127.0.0.1:3000](http://127.0.0.1:3000).
 
+Avec Docker pour la base locale :
+
+```bash
+docker run -d --name plume-postgres -e POSTGRES_PASSWORD=plume -e POSTGRES_DB=plume -p 55432:5432 postgres:16
+```
+
+## Variables d'environnement
+
+Voir `.env.example` : `DATABASE_URL`, `DATABASE_SSL`, `SIGNING_SECRET`, `PHOTO_DIR`, `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`, `QUOTA_MONTHLY_LIMIT`, `EXPOSE_RESET_TOKEN`, `CRON_SECRET`.
+
 ## Pages
 
 - `/` — landing page publique
-- `/accueil` — accueil de l'application (données de démonstration)
+- `/accueil` — accueil de l'application (données de démonstration dans le navigateur)
 - `/feuilles/[id]` — parcours d'une feuille (traitement, correction, feuille validée)
 - `/espaces/[id]/ajouter` — capture et contrôle de qualité d'une photo
 - `/espaces/[id]/exporter` — export (Excel, CSV, Word, PDF)
 - `/connexion`, `/inscription`, `/mot-de-passe-oublie`, `/bienvenue` — comptes
 
-Les données de démonstration sont stockées dans le navigateur (localStorage). Le back-end (base, comptes, IA, exports réels) n'est pas encore branché.
+Les écrans utilisent encore les données de démonstration (localStorage) ; les routes API du back-end sont prêtes dans `src/app/api/`.
+
+## API (back-end)
+
+- **Auth** : `POST /api/auth/signup`, `login`, `logout`, `forgot-password`, `reset-password`, `GET /api/auth/session`. Session par cookie `plume_session` (HttpOnly, SameSite=Lax, Secure en production), jetons hachés SHA-256 en base, mots de passe scrypt.
+- **Compte** : `GET/PATCH/DELETE /api/me`, `GET /api/usage`.
+- **Espaces** : `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/[id]`, `GET/DELETE /api/spaces/[id]/members[/userId]`, `POST /api/spaces/[id]/leave`, `GET/POST /api/spaces/[id]/invitations`, `DELETE .../invitations/[invId]`, `GET /api/invitations`, `POST /api/invitations/[id]/accept|decline`.
+- **Feuilles** : `GET/POST /api/spaces/[id]/sheets`, `PUT /api/uploads/[sheetId]` (URL signée), `GET /api/photos/[sheetId]` (URL signée), `GET/PATCH/DELETE /api/sheets/[id]`, `POST /api/sheets/[id]/extract|retry|validate`, `PUT /api/sheets/[id]/rows`, `PATCH/DELETE /api/rows/[id]`.
+- **Exports** : `POST /api/spaces/[id]/exports` (xlsx/csv pour les espaces « tableau », docx/pdf pour « pages » ; `fileMode=multiple` → ZIP), `GET /api/exports/[id]`, `GET /api/exports/[id]/download?exp=&sig=`.
+- **Divers** : `GET /api/search?q=`, `POST /api/jobs/purge` (en-tête `Authorization: Bearer $CRON_SECRET`).
+
+### Sécurité et règles
+
+- Photos stockées hors du dossier public (`PHOTO_DIR`, par défaut `.data/photos`), servies seulement via URL signée HMAC à durée courte et après contrôle d'appartenance. Le type est détecté par les premiers octets (JPEG, PNG, WebP), 8 Mo maximum.
+- La photo est supprimée du disque dès la validation de la feuille.
+- Rôles : le propriétaire gère l'espace et les membres ; l'auteur ou le propriétaire modifie une feuille ; les autres membres lisent seulement. Un non-membre reçoit 404.
+- Quota mensuel (`QUOTA_MONTHLY_LIMIT`, défaut 50) réservé atomiquement avant l'appel IA et remboursé en cas d'échec.
+- Exports : CSV avec BOM et `;`, cellules neutralisées contre l'injection de formules (`=`, `+`, `-`, `@`) ; seules les feuilles validées sont exportées.
+- Contrôle d'origine (CSRF), limitation de débit en mémoire, erreurs homogènes sans trace technique, journal d'audit sans contenu extrait.
+- Réinitialisation de mot de passe : jeton à usage unique (1 h), toutes les sessions sont invalidées. L'envoi d'email réel reste à brancher ; `EXPOSE_RESET_TOKEN=true` renvoie le jeton en développement.
 
 ## Documentation
 

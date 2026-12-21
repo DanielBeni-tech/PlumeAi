@@ -264,3 +264,33 @@ Mémoire des discussions UI/UX. Procédure associée : `.claude/skills/plume-uiu
 
 ### Prochaine étape
 - Attendre le retour sur la landing, puis l'accord pour l'étape 4 (back-end).
+
+---
+
+## Entrée 09 — 21 décembre 2026
+
+### Demande de l'utilisateur
+- « push ca sur github https://github.com/DanielBeni-tech/PlumeAi.git » puis « ensuite tu passe direct a l'etape 2 et tu push aussi » (étape 2 = back-end).
+
+### Ce que j'ai fait
+1. Poussé le frontend (landing + application de démonstration) sur `origin/main` : commit `eed649f`.
+2. Back-end PostgreSQL (schéma `db/migrations/001_init.sql` : profils, sessions, réinitialisations, espaces, membres, invitations, feuilles, lignes, exports, compteur de quota, journal d'audit) + script `npm run db:migrate` (`scripts/migrate.mjs`).
+3. Couche serveur `src/server/` : `db` (pool `pg`), `http` (erreurs homogènes, contrôle d'origine, limitation de débit, lecture JSON), `auth` (scrypt, sessions hachées, cookie `plume_session`), `access` (rôles, 404 pour non-membre, audit), `quota` (réservation atomique + remboursement), `storage` (photos privées sur disque, type détecté par les octets, URL signées HMAC), `ai` (fournisseur compatible OpenAI configurable, sortie validée, doute sous 0,8), `exports` (xlsx, csv, docx, pdf, zip), `sheets` (cycle de vie de la feuille).
+4. Routes API complètes sous `src/app/api/` : auth, compte, espaces, membres, invitations (accept/decline), feuilles, téléversement et photo signés, lignes, exports et téléchargement signé, recherche, purge planifiée.
+5. Exports réels : ExcelJS (xlsx), CSV avec BOM `;` et neutralisation des formules, docx, pdf-lib, ZIP si mode multiple. Formats limités au mode de l'espace (tableau → xlsx/csv, pages → docx/pdf). Seules les feuilles validées sont exportées.
+6. `.env.example` ajouté (exception dans `.gitignore`) ; `.env.local` local créé pour les essais (non commité).
+7. Vérifié : migration appliquée, `npm run lint` sans erreur, `npm run build` OK (29 routes API). Test de fumée réel (script hors projet, serveur dev + faux fournisseur IA local) : 70 vérifications OK — inscription/connexion/déconnexion, espace, téléversement JPEG et refus (texte, signature), photo signée (accès non-membre refusé), lecture illisible (422, quota remboursé), lecture OK (doute, colonnes), droits auteur/propriétaire/contributeur (403/404), invitation et acceptation, modification des lignes, validation (photo supprimée en base et sur disque), exports xlsx/csv/docx/pdf et ZIP multiple téléchargés, quota atteint (402, feuille laissée téléversée), recherche limitée aux espaces du compte, purge protégée par `CRON_SECRET`, réinitialisation de mot de passe (session invalidée, jeton à usage unique).
+8. Corrigé en route : `PHOTO_DIR` vide retombait sur la racine du projet au lieu de `.data/photos` (`||` au lieu de `??`).
+
+### Décisions prises
+- **PostgreSQL via `pg` + auth maison**, pas Supabase pour l'instant (aucune instance ni clé disponible). Le schéma reste compatible avec une migration ultérieure.
+- **Photos privées sur disque** (`.data/photos`), accès uniquement par URL signée HMAC de courte durée, supprimées à la validation.
+- **IA** : appel serveur vers une API compatible OpenAI (`AI_API_URL`, `AI_API_KEY`, `AI_MODEL`). Clé réelle non fournie ; les essais utilisent un faux fournisseur local. L'envoi réel d'emails (invitations, réinitialisation) reste à brancher.
+- **Écrans encore en démonstration** : le branchement du frontend sur l'API est l'étape suivante.
+
+### Questions ouvertes
+- Quel fournisseur IA et quelles clés pour la production (BytePlus/ModelArk repéré, ou autre) ?
+- Quel service pour l'envoi des emails transactionnels ?
+
+### Prochaine étape
+- Brancher les écrans (comptes, espaces, feuilles, exports, historique) sur les routes API réelles, puis valider avec une vraie clé IA.
