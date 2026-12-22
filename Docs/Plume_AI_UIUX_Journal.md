@@ -348,3 +348,33 @@ Mémoire des discussions UI/UX. Procédure associée : `.claude/skills/plume-uiu
 ### Limites
 - La qualité dépend de la photo : écriture très claire et phonétique parfaite sur les essais ; les noms ambigus restent signalés par la confiance.
 - Envoi réel des emails toujours non branché.
+
+---
+
+## Entrée 12 — 22 décembre 2026
+
+### Demande de l'utilisateur
+- Auditer le parcours capture → correction.
+
+### Ce que j'ai fait
+1. Relu l'Appflow, le journal UI/UX, la capture et la correction actuellement implémentées, ainsi que les routes de téléversement et le cycle de vie des feuilles.
+2. Consulté Modern Web Guidance (`forms`, `accessibility`) pour les critères de champs, retours d'erreur, états accessibles et cibles tactiles.
+3. Installé les dépendances (`npm ci`) et démarré la preview. Contrôle navigateur à 390 × 844 : l'ouverture directe de `/espaces/{id}/ajouter` sans session renvoie vers `/connexion`; l'écran de connexion s'affiche sans débordement horizontal.
+4. Tenté de préparer l'exécution complète. Aucun `.env.development.local`, accès PostgreSQL, binaire `psql` ou daemon Docker n'est disponible dans cet environnement. Le test navigateur ne peut donc pas créer de compte, téléverser réellement une photo, lancer l'IA ou ouvrir C4. Vidéo QA jointe à la conversation; elle ne couvre que le contrôle d'accès.
+5. Revue statique ciblée des cas non exécutables :
+   - **P2 — Contrôle de la photo incomplet** : l'étape C2 affiche un aperçu et permet de continuer, mais ne signale pas flou, luminosité faible ou cadrage coupé comme le prévoit l'Appflow.
+   - **P1 — Formats d'image incohérents** : les champs acceptent `image/*`, tandis que l'API ne reconnaît que JPEG, PNG et WebP. Un format tel que HEIC peut être choisi puis refusé après le début du parcours, sans conversion ni validation préalable côté client.
+   - **P1 — Échec de téléversement avec feuille orpheline** : la feuille est créée avant l'envoi de l'image. Si l'envoi échoue, l'état de l'écran conserve la photo mais pas l'identifiant de la feuille créée; une nouvelle tentative peut créer une seconde feuille et laisser la première sans photo.
+   - **P1 — Risque de perte pendant l'enregistrement automatique** : une édition faite pendant une requête de sauvegarde peut déclencher un second enregistrement alors que le premier est encore actif. Le second appel retourne immédiatement, puis la réponse précédente peut effacer le marqueur « modifié » sans enregistrer la version la plus récente. À confirmer par un test lent réseau une fois la base de test disponible.
+
+### Vérifications et limites
+- Vérifié dans le navigateur : garde d'accès vers la connexion et rendu mobile sans débordement horizontal.
+- Non vérifiés dans le navigateur : choix de fichier/caméra, erreurs d'upload, extraction, autosauvegarde, validation et état C4 après traitement.
+- Les quatre constats ci-dessus sont des écarts ou risques de revue de code; ils ne sont pas présentés comme reproduits en conditions réelles.
+
+### Décisions prises
+- Aucune décision produit prise; l'audit n'a pas modifié l'interface ni le comportement applicatif.
+- L'environnement de test doit disposer d'une base isolée et d'un compte jetable avant une validation E2E complète.
+
+### Prochaine étape
+- Corriger en priorité la persistance des modifications et la reprise après échec d'upload, puis harmoniser les formats acceptés et ajouter le retour qualité C2. Rejouer ensuite l'ensemble du parcours sur téléphone et bureau.
