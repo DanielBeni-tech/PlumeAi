@@ -10,7 +10,7 @@ export function SheetList({ spaceId, items }: { spaceId: string; items: SheetLis
       <EmptyState
         icon="image"
         title="Aucune feuille pour l’instant"
-        text="Ajoutez une première feuille : prenez une photo de la liste manuscrite, l’IA lit les lignes, vous les corrigez, puis vous validez."
+        text="Ajoutez une première feuille : photographiez ou importez une liste, l’IA lit les lignes, vous les corrigez, puis vous validez."
       >
         <Link href={`/espaces/${spaceId}/ajouter`} className={btnPrimary}>
           <Icon name="camera" className="size-5" />

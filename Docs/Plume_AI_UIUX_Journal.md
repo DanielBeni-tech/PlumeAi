@@ -321,3 +321,30 @@ Mémoire des discussions UI/UX. Procédure associée : `.claude/skills/plume-uiu
 
 ### Prochaine étape
 - Valider avec une vraie clé IA et brancher l'envoi des emails transactionnels.
+
+## Entrée 11 — IA réelle branchée et optimisée
+
+### Ce qui a été fait
+1. Configuration réelle : `.env.local` pointe vers Google Gemini (`https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`, `gemini-3.5-flash-lite`). La pile Docker a été reconstruite pour recevoir ces variables (elle tournait encore avec l'ancien faux fournisseur). `Dockerfile` : `npm ci` plus tolérant (`--maxsockets=4`, reprises et délai plus longs) après un échec `Exit handler never called!` de npm.
+2. `src/server/ai.ts` réécrit :
+   - préparation de l'image avec `sharp` (redressement EXIF, fond blanc, 1 600 px sur le grand côté, JPEG 85) : une photo de 1,5 Mo part à 125–170 Ko ;
+   - prompt plus précis : listes et tableaux, en-têtes repris comme colonnes, orthographe et accents conservés, zéros des téléphones, titres/dates/pieds de page exclus des lignes, lignes barrées ignorées, confiance par ligne, détection de photo illisible, protection contre les consignes écrites dans l'image ;
+   - titre manuscrit repris dans le champ `title` et appliqué à la feuille ;
+   - lecture robuste des réponses (contenu texte ou blocs, confiance en pourcentage, ligne d'en-tête recopiée retirée, colonnes complétées si besoin, type liste/tableau déduit du nombre de colonnes) ;
+   - 3 essais : reprise avec consigne de correction si le JSON est invalide, attente progressive sur limite de débit ou panne passagère (429/5xx), délai de 45 s par appel ;
+   - journalisation `[ai]` : modèle, lignes, colonnes, durée, taille image avant/après, jetons, essai, sans contenu transcrit.
+3. `src/server/sheets.ts` : lignes enregistrées en un seul `INSERT` groupé ; titre de la feuille mis à jour depuis le titre manuscrit.
+4. `sharp` ajouté aux dépendances ; textes de capture et d'échec mis à jour ; README (section Lecture IA) et `.env.example` complétés.
+
+### Vérifications réelles (modèle Gemini)
+- Liste manuscrite de 10 noms (photo 1,58 Mo) : 10/10 noms, titre « Liste des présents » repris, date d'en-tête ignorée, accents et orthographe de la photo conservés (`Aîcha`, `Luass`, `Clare`), 5,3–6,4 s, 1 606–1 678 jetons d'entrée, 168 Ko envoyés.
+- Tableau manuscrit à 3 colonnes et 5 lignes (photo 1,44 Mo) : colonnes `NOM`, `PRÉNOM`, `TÉLÉPHONE`, 5 lignes exactes, téléphones avec zéro initial, cellule vide conservée, 8,2 s, 125 Ko envoyés.
+- Image vide : réponse 422 `unreadable_image`, feuille en échec (`unreadable_image`), quota remboursé (0 consommé).
+- Liste puis validation : quota 1 consommé, feuille `validated`, photo supprimée.
+- `tsc --noEmit` et `npm run lint` : OK. Image Docker `plumeai-app` reconstruite et pile relancée : OK ; le conteneur `plumeai-app-1` reçoit bien Gemini et `sharp` y fonctionne sur Alpine.
+- Parcours réel en production (`http://127.0.0.1:3010`, pile Docker) : inscription, espace, téléversement et lecture d'une liste (10/10 lignes, titre « Liste des présents » repris, 2,9 s, 168 Ko envoyés), d'un tableau (3 colonnes, 5 lignes, `MOREAU | 068655 | vide` conservé, 2,5 s, 125 Ko envoyés), validation (photo supprimée). Journal : `[ai] lecture ok modèle=gemini-3.5-flash-lite ... essai=1`.
+- Données de test supprimées des bases locales et photos de test retirées.
+
+### Limites
+- La qualité dépend de la photo : écriture très claire et phonétique parfaite sur les essais ; les noms ambigus restent signalés par la confiance.
+- Envoi réel des emails toujours non branché.

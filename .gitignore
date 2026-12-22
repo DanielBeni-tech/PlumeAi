@@ -46,3 +46,6 @@ next-env.d.ts
 
 # backend local data
 /.data
+/freebuff-sites-build/
+/.open-next/
+/.wrangler/

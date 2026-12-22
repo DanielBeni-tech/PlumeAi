@@ -7,9 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "postinstall": "node scripts/patch-opennext.mjs",
     "db:migrate": "node scripts/migrate.mjs"
   },
   "dependencies": {
+    "@supabase/server": "^1.10.0",
     "docx": "^9.18.0",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2",
@@ -17,9 +19,11 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "1.20.12",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
@@ -28,6 +32,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "4.148.0"
   }
 }

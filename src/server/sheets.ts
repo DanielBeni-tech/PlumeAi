@@ -177,17 +177,24 @@ export async function runExtraction(userId: string, sheetId: string) {
     const extraction = await extractSheet(image, mime);
     await withTransaction(async (client) => {
       await client.query("delete from sheet_rows where sheet_id = $1", [sheetId]);
-      for (let i = 0; i < extraction.rows.length; i += 1) {
-        const row = extraction.rows[i];
+      if (extraction.rows.length > 0) {
+        // Insertion groupée : un seul aller-retour SQL pour toutes les lignes lues.
+        const params: unknown[] = [];
+        const tuples = extraction.rows.map((row, i) => {
+          const base = i * 6;
+          params.push(sheetId, i, JSON.stringify(row.cells), row.confidence, row.doubt, userId);
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+        });
         await client.query(
-          "insert into sheet_rows (sheet_id, position, cells, confidence, doubt, updated_by) values ($1, $2, $3, $4, $5, $6)",
-          [sheetId, i, JSON.stringify(row.cells), row.confidence, row.doubt, userId],
+          `insert into sheet_rows (sheet_id, position, cells, confidence, doubt, updated_by) values ${tuples.join(", ")}`,
+          params,
         );
       }
       await client.query(
-        `update sheets set status = 'needs_review', kind = $2, columns = $3, failure_reason = null, updated_at = now()
+        `update sheets set status = 'needs_review', kind = $2, columns = $3,
+                title = coalesce($4, title), failure_reason = null, updated_at = now()
           where id = $1`,
-        [sheetId, extraction.kind, JSON.stringify(extraction.columns)],
+        [sheetId, extraction.kind, JSON.stringify(extraction.columns), extraction.title],
       );
     });
     await audit(userId, "sheet.extract", "sheet", sheetId, { rows: extraction.rows.length });

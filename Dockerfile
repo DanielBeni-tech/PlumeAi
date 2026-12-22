@@ -2,12 +2,15 @@
 
 FROM node:22-alpine AS base
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NPM_CONFIG_AUDIT=false \
+    NPM_CONFIG_FUND=false \
+    NPM_CONFIG_UPDATE_NOTIFIER=false
 
 # Dépendances complètes (build + migrations)
 FROM base AS deps
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --maxsockets=4 --fetch-retries=5 --fetch-timeout=120000
 
 # Build Next.js (sortie standalone)
 FROM base AS builder

@@ -572,7 +572,7 @@ export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
             </Chip>
             <h1 className="mt-3 text-xl font-bold">Nous n’avons pas pu lire cette feuille.</h1>
             <p className="mt-2 text-ink-2">
-              Votre quota n’a pas été utilisé. Reprenez la photo ou réessayez la lecture.
+              Votre quota n’a pas été utilisé. Réessayez la lecture, ou utilisez une autre image.
             </p>
 
             {sheet.photoUrl && (
@@ -580,21 +580,6 @@ export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
                 <ActualPhoto view={sheet} compact />
               </div>
             )}
-
-            <h2 className="mt-5 text-sm font-bold">Conseils pour une bonne lecture</h2>
-            <ul className="mt-2 grid list-none gap-1.5 p-0 text-ink-2">
-              {[
-                "Écrivez en majuscules, une personne par ligne.",
-                "Tenez le téléphone stable, bien au-dessus de la feuille.",
-                "Évitez les ombres et les reflets.",
-                "Cadrez toute la feuille, les quatre bords visibles.",
-              ].map((tip) => (
-                <li key={tip} className="flex items-start gap-2">
-                  <Icon name="check" className="mt-1 size-4 shrink-0 text-green" />
-                  <span>{tip}</span>
-                </li>
-              ))}
-            </ul>
 
             <div className="mt-6 flex flex-wrap items-center gap-2">
               <button type="button" onClick={retry} disabled={busy} className={btnPrimary}>

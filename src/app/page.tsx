@@ -5,9 +5,9 @@ import { Icon, type IconName } from "@/components/icons";
 import { btnGhost, btnPrimary } from "@/components/ui";
 
 export const metadata: Metadata = {
-  title: { absolute: "Plume AI — Vos feuilles manuscrites, enfin en numérique" },
+  title: { absolute: "Plume AI — Vos feuilles, enfin en numérique" },
   description:
-    "Photographiez une liste manuscrite. Plume AI la lit, vous corrigez les lignes douteuses, puis vous exportez en Excel, CSV, Word ou PDF.",
+    "Photographiez ou importez une liste manuscrite ou imprimée. Plume AI la lit, vous corrigez les lignes douteuses, puis vous exportez en Excel, CSV, Word ou PDF.",
 };
 
 const navLinks = [
@@ -21,7 +21,7 @@ const steps: { icon: IconName; title: string; text: string }[] = [
   {
     icon: "camera",
     title: "Photographiez",
-    text: "Prenez la feuille en photo ou importez une image. Plume AI contrôle la netteté, la lumière et le cadrage avant l’envoi.",
+    text: "Prenez la feuille en photo ou importez une image : manuscrite, imprimée, scannée ou capture d’écran. Plume AI lit tout ce qu’elle peut discerner.",
   },
   {
     icon: "pencil",
@@ -60,9 +60,9 @@ const features: { icon: IconName; title: string; text: string }[] = [
 
 const faqs: { question: string; answer: string }[] = [
   {
-    question: "Est-ce que Plume AI lit l’écriture cursive ?",
+    question: "Plume AI lit-elle aussi les feuilles imprimées et les écritures cursives ?",
     answer:
-      "Pas encore. Plume AI lit les lettres majuscules et les tableaux simples. L’écriture cursive et les notes longues restent hors de portée : c’est pour cela que chaque ligne douteuse est signalée et que vous gardez toujours la main avant de valider.",
+      "Oui. Plume AI lit les feuilles manuscrites (y compris cursives), imprimées, scannées ou copiées depuis un écran, même si la photo est un peu floue ou mal éclairée. Chaque ligne douteuse est signalée et vous gardez toujours la main avant de valider.",
   },
   {
     question: "Que devient la photo de ma feuille ?",
@@ -151,14 +151,14 @@ export default function LandingPage() {
               Le papier, pas la machine
             </p>
             <h1 className="mt-5 font-display text-[2.5rem] leading-[1.06] tracking-tight sm:text-5xl lg:text-[3.6rem]">
-              Vos feuilles manuscrites,{" "}
+              Vos feuilles,{" "}
               <span className="box-decoration-clone bg-[linear-gradient(to_top,var(--green-soft)_36%,transparent_36%)] px-1">
                 enfin en numérique
               </span>
               .
             </h1>
             <p className="mt-5 max-w-xl text-lg text-ink-2">
-              Photographiez une liste de présents ou un tableau écrit à la main. Plume AI le lit,
+              Photographiez ou importez une liste de présents ou un tableau, manuscrit ou imprimé. Plume AI le lit,
               vous corrigez les quelques lignes douteuses, puis vous exportez en Excel, CSV, Word ou
               PDF. Sans tout ressaisir.
             </p>
@@ -189,7 +189,7 @@ export default function LandingPage() {
 
           <div
             role="img"
-            aria-label="Aperçu : une feuille manuscrite photographiée, et la liste corrigée dans Plume AI avec une ligne à vérifier."
+            aria-label="Aperçu : une feuille photographiée, et la liste corrigée dans Plume AI avec une ligne à vérifier."
             className="relative mx-auto w-full max-w-[30rem]"
           >
             <div aria-hidden="true" className="relative flow-root pb-4">

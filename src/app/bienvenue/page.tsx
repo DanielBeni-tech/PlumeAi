@@ -10,7 +10,7 @@ export default function BienvenuePage() {
   return (
     <AuthShell title="Bienvenue sur Plume AI">
       <p className="text-ink-2">
-        Photographiez vos listes et tableaux manuscrits. Plume AI les transforme en données propres,
+        Photographiez ou importez vos listes et tableaux, manuscrits ou imprimés. Plume AI les transforme en données propres,
         que vous corrigez puis exportez en Excel, CSV, Word ou PDF. Seul ou en équipe.
       </p>
       <div className="mt-6 grid gap-3">

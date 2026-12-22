@@ -4,12 +4,32 @@ import path from "node:path";
 import { ApiError } from "./http";
 
 /**
- * Stockage privé des photos sur disque (PHOTO_DIR, hors dossier public).
+ * Stockage privé des photos.
+ * - Sur Cloudflare Workers : bucket R2 `FILES` (binding `env.FILES`), sans disque local.
+ * - En local (Docker / next dev) : disque (PHOTO_DIR, hors dossier public).
  * L'accès passe uniquement par une URL signée à durée courte, générée après contrôle des droits.
  */
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const SIGN_TTL_SECONDS = 300;
+
+type R2ObjectBodyLike = { arrayBuffer(): Promise<ArrayBuffer> };
+type R2BucketLike = {
+  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+  delete(keys: string | string[]): Promise<void>;
+  list(options: { prefix?: string; cursor?: string }): Promise<{
+    objects: { key: string }[];
+    truncated: boolean;
+    cursor?: string;
+  }>;
+};
+
+function r2Bucket(): R2BucketLike | null {
+  const key = Symbol.for("__cloudflare-context__");
+  const ctx = (globalThis as unknown as Record<symbol, { env?: { FILES?: R2BucketLike } } | undefined>)[key];
+  return ctx?.env?.FILES ?? null;
+}
 
 function secret(): string {
   const value = process.env.SIGNING_SECRET;
@@ -102,6 +122,11 @@ export async function savePhoto(relativePath: string, bytes: Uint8Array): Promis
   if (!mime) {
     throw new ApiError(415, "unsupported_media", "Format de photo non accepté. Utilisez JPEG, PNG ou WebP.");
   }
+  const bucket = r2Bucket();
+  if (bucket) {
+    await bucket.put(relativePath, bytes, { httpMetadata: { contentType: mime } });
+    return mime;
+  }
   const full = resolvePhoto(relativePath);
   await mkdir(path.dirname(full), { recursive: true });
   await writeFile(full, bytes);
@@ -109,6 +134,15 @@ export async function savePhoto(relativePath: string, bytes: Uint8Array): Promis
 }
 
 export async function readPhoto(relativePath: string): Promise<Uint8Array | null> {
+  const bucket = r2Bucket();
+  if (bucket) {
+    try {
+      const object = await bucket.get(relativePath);
+      return object ? new Uint8Array(await object.arrayBuffer()) : null;
+    } catch {
+      return null;
+    }
+  }
   try {
     return await readFile(/*turbopackIgnore: true*/ resolvePhoto(relativePath));
   } catch {
@@ -118,6 +152,15 @@ export async function readPhoto(relativePath: string): Promise<Uint8Array | null
 
 export async function deletePhoto(relativePath: string | null): Promise<void> {
   if (!relativePath) return;
+  const bucket = r2Bucket();
+  if (bucket) {
+    try {
+      await bucket.delete(relativePath);
+    } catch {
+      /* objet déjà absent */
+    }
+    return;
+  }
   try {
     await rm(resolvePhoto(relativePath), { force: true });
   } catch {
@@ -126,6 +169,24 @@ export async function deletePhoto(relativePath: string | null): Promise<void> {
 }
 
 export async function deleteSpacePhotos(spaceId: string): Promise<void> {
+  const bucket = r2Bucket();
+  if (bucket) {
+    try {
+      const prefix = `spaces/${spaceId}/`;
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await bucket.list(cursor ? { prefix, cursor } : { prefix });
+        if (page.objects.length > 0) {
+          await bucket.delete(page.objects.map((o) => o.key));
+        }
+        if (!page.truncated || !page.cursor) break;
+        cursor = page.cursor;
+      }
+    } catch {
+      /* déjà absent */
+    }
+    return;
+  }
   try {
     await rm(path.resolve(photoRoot(), "spaces", spaceId), { recursive: true, force: true });
   } catch {

@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     template: "%s · Plume AI",
   },
   description:
-    "Plume AI transforme vos feuilles manuscrites en listes et tableaux corrigés, prêts à exporter.",
+    "Plume AI transforme vos feuilles manuscrites ou imprimées en listes et tableaux corrigés, prêts à exporter.",
 };
 
 export const viewport: Viewport = {
