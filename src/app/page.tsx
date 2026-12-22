@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/icons";
+import { ShutterCta } from "@/components/shutter-cta";
 import { btnGhost, btnPrimary } from "@/components/ui";
 
 export const metadata: Metadata = {
@@ -162,10 +163,8 @@ export default function LandingPage() {
               vous corrigez les quelques lignes douteuses, puis vous exportez en Excel, CSV, Word ou
               PDF. Sans tout ressaisir.
             </p>
-            <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link href="/inscription" className={btnPrimary}>
-                Essayer gratuitement
-              </Link>
+            <div className="mt-7 flex flex-wrap items-center gap-5">
+              <ShutterCta />
               <Link href="/accueil" className={btnGhost}>
                 Voir la démonstration
                 <Icon name="chevronRight" className="size-4" />

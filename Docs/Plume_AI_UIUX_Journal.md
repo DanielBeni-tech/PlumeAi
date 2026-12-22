@@ -405,3 +405,28 @@ Mémoire des discussions UI/UX. Procédure associée : `.claude/skills/plume-uiu
 
 ### Prochaine étape
 - Reprendre l'audit UX à partir des constats de l'entrée 12; ne pas confondre la lecture simulée avec l'évaluation de la précision IA réelle.
+
+---
+
+## Entrée 14 — 22 décembre 2026
+
+### Demande de l'utilisateur
+- Ajouter le bouton obturateur Uiverse à la landing et le mettre en scène comme appel à l'action pour inciter à prendre une première photo.
+
+### Ce que j'ai fait
+1. Relu le parcours de première utilisation et les décisions UI/UX existantes; la landing reste mobile-first et suit l'identité « Le papier, pas la machine ».
+2. Consulté Modern Web Guidance (`motion`, `natural-interactions`, `accessibility`) : transitions courtes, états hover/press/focus distincts, navigation clavier et respect de `prefers-reduced-motion`.
+3. Créé `ShutterCta` avec les huit lames, l'anneau et l'effet d'obturateur issus du code Uiverse fourni, styles isolés dans un CSS Module et crédit/licence conservés.
+4. Remplacé le CTA principal « Essayer gratuitement » du hero par le bouton « Prendre ma première photo »; il mène à l'inscription, étape obligatoire avant de créer un espace et d'ajouter une feuille. Le lien vers la démonstration est conservé.
+
+### Vérifications et limites
+- Preview vérifiée à 1280 × 840 et 390 × 844; aucun débordement horizontal sur mobile.
+- Le lien CTA ouvre `/inscription`. Le parcours clavier atteint le lien et affiche son anneau de focus.
+- ESLint ciblé sur les fichiers modifiés : réussi. `npm run lint` global signale encore une erreur préexistante dans `freebuff.open-next.config.ts` (`no-explicit-any`), hors du périmètre de cette modification.
+
+### Décisions prises
+- Le motif circulaire reste un lien de navigation, pas un `<button>` sans action, afin de conserver les comportements clavier/navigateur natifs.
+- Le bouton explique visiblement la prochaine étape (« Un compte gratuit, puis votre première feuille »); l'aperçu et les autres sections de la landing restent inchangés.
+
+### Prochaine étape
+- Observer les clics sur ce CTA et poursuivre les améliorations UX de la landing ou du parcours C1–C4 selon les retours.
