@@ -378,3 +378,30 @@ Mémoire des discussions UI/UX. Procédure associée : `.claude/skills/plume-uiu
 
 ### Prochaine étape
 - Corriger en priorité la persistance des modifications et la reprise après échec d'upload, puis harmoniser les formats acceptés et ajouter le retour qualité C2. Rejouer ensuite l'ensemble du parcours sur téléphone et bureau.
+
+---
+
+## Entrée 13 — 22 décembre 2026
+
+### Demande de l'utilisateur
+- Rejouer le parcours capture → correction avec un compte de test.
+
+### Ce que j'ai fait
+1. Utilisé la branche Neon isolée `plume-ai-test` et le compte jetable déjà créé; la base source `main` n'a pas été modifiée.
+2. Configuré un fournisseur IA simulé localement. Il renvoie trois noms de test et une confiance faible pour la deuxième ligne; aucune requête n'est envoyée à un modèle externe.
+3. Rejoué sur téléphone (390 × 844, preview de développement) : espace vide → ajout/import d'une image → aperçu → téléversement → lecture simulée → C4 Correction.
+4. Corrigé la ligne signalée, attendu l'état « Enregistré automatiquement », puis rechargé la feuille : la valeur corrigée est toujours présente.
+5. Pendant la préparation, corrigé la priorité locale de `DATABASE_URL` (l'environnement injecté pointait d'abord sur la branche principale) et retiré le journal temporaire de diagnostic du code.
+
+### Résultat et limites
+- Parcours capture → C4 et persistance après rechargement : réussis avec le mock IA.
+- La lecture IA réelle, la qualité OCR et les performances du fournisseur ne sont pas évaluées.
+- Les données sont fictives et restent dans la branche Neon de test. La configuration et le fournisseur simulé sont locaux et exclus de Git.
+- Compte, espace et feuilles de test laissés dans la branche dédiée pour permettre une inspection ultérieure.
+
+### Décisions prises
+- Le test utilise un fournisseur simulé; ce résultat ne vaut pas validation de Gemini ou d'un autre fournisseur réel.
+- Aucune interface produit n'a été modifiée.
+
+### Prochaine étape
+- Reprendre l'audit UX à partir des constats de l'entrée 12; ne pas confondre la lecture simulée avec l'évaluation de la précision IA réelle.
