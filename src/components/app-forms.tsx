@@ -14,15 +14,9 @@ import {
   Card,
   Chip,
 } from "@/components/ui";
-import { OUTPUT_MODE_LABEL, emailLooksValid, pluralize } from "@/lib/format";
-import {
-  initials,
-  type MockMember,
-  type MockPendingInvitation,
-  type MockReceivedInvitation,
-  type MockSpace,
-} from "@/lib/mock";
-import type { OutputMode } from "@/lib/types";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { OUTPUT_MODE_LABEL, emailLooksValid, formatDate, initials } from "@/lib/format";
+import type { Invitation, Member, OutputMode } from "@/lib/types";
 
 /* ---------- Boîte de confirmation réutilisable ---------- */
 
@@ -36,6 +30,7 @@ export function ConfirmAction({
   icon,
   ariaLabel,
   small = true,
+  disabled = false,
 }: {
   label: string;
   title: string;
@@ -46,6 +41,7 @@ export function ConfirmAction({
   icon?: IconName;
   ariaLabel?: string;
   small?: boolean;
+  disabled?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -61,6 +57,7 @@ export function ConfirmAction({
     <>
       <button
         type="button"
+        disabled={disabled}
         onClick={() => dialogRef.current?.showModal()}
         className={className}
         aria-label={ariaLabel}
@@ -116,18 +113,15 @@ function SavedNote({ children }: { children: ReactNode }) {
   );
 }
 
-/* ---------- H2 : Nouvel espace ---------- */
-
-function slugify(value: string): string {
+function ErrorNote({ children }: { children: ReactNode }) {
   return (
-    value
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "nouvel-espace"
+    <p role="alert" className="mt-2 text-sm font-semibold text-red">
+      {children}
+    </p>
   );
 }
+
+/* ---------- H2 : Nouvel espace ---------- */
 
 export function NewSpaceForm() {
   const router = useRouter();
@@ -135,19 +129,39 @@ export function NewSpaceForm() {
   const [description, setDescription] = useState("");
   const [mode, setMode] = useState<OutputMode>("table");
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [pending, setPending] = useState(false);
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const clean = name.trim();
     if (clean.length < 2) {
       setError("Donnez un nom à l’espace (2 caractères minimum).");
       return;
     }
-    router.push(`/espaces/${slugify(clean)}?nom=${encodeURIComponent(clean)}&mode=${mode}`);
+    setError("");
+    setFormError("");
+    setPending(true);
+    try {
+      const res = await apiFetch<{ space: { id: string } }>("/api/spaces", {
+        method: "POST",
+        body: { name: clean, description: description.trim(), outputMode: mode },
+      });
+      router.push(`/espaces/${res.space.id}`);
+      router.refresh();
+    } catch (err) {
+      setFormError(errorMessage(err));
+      setPending(false);
+    }
   }
 
   return (
     <form onSubmit={onSubmit} className="grid gap-5" noValidate>
+      {formError && (
+        <p role="alert" className="rounded-xl border border-red/40 bg-red-soft px-3.5 py-3 text-sm font-semibold text-red">
+          {formError}
+        </p>
+      )}
       <div>
         <label htmlFor="space-name" className="mb-1 block text-sm font-semibold text-ink">
           Nom de l’espace
@@ -221,9 +235,9 @@ export function NewSpaceForm() {
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className={btnPrimary}>
+        <button type="submit" disabled={pending} className={btnPrimary}>
           <Icon name="plus" className="size-5" />
-          Créer l’espace
+          {pending ? "Création…" : "Créer l’espace"}
         </button>
         <Link href="/accueil" className={btnQuiet}>
           Annuler
@@ -236,23 +250,28 @@ export function NewSpaceForm() {
 /* ---------- S2 : Membres ---------- */
 
 export function MembersPanel({
+  spaceId,
   role,
   initialMembers,
   initialInvitations,
 }: {
+  spaceId: string;
   role: "owner" | "contributor";
-  initialMembers: MockMember[];
-  initialInvitations: MockPendingInvitation[];
+  initialMembers: Member[];
+  initialInvitations: Invitation[];
 }) {
   const router = useRouter();
   const [members, setMembers] = useState(initialMembers);
   const [invites, setInvites] = useState(initialInvitations);
   const [inviteError, setInviteError] = useState("");
   const [inviteOk, setInviteOk] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  function invite(e: FormEvent<HTMLFormElement>) {
+  async function invite(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setInviteOk("");
+    setInviteError("");
     const form = e.currentTarget;
     const email = String(new FormData(form).get("email") ?? "")
       .trim()
@@ -261,29 +280,72 @@ export function MembersPanel({
       setInviteError("Entrez une adresse email valide.");
       return;
     }
-    if (email === "andre.ngueme@example.cm") {
-      setInviteError("Vous êtes déjà membre de cet espace.");
-      return;
-    }
-    if (members.some((m) => m.email === email)) {
+    if (members.some((m) => m.email.toLowerCase() === email)) {
       setInviteError("Cette personne est déjà membre de l’espace.");
       return;
     }
-    if (invites.some((i) => i.email === email)) {
+    if (invites.some((i) => i.email.toLowerCase() === email)) {
       setInviteError("Une invitation est déjà en attente pour cet email.");
       return;
     }
-    setInviteError("");
-    setInvites((prev) => [
-      { id: `p${Date.now()}`, email, dateLabel: "À l’instant" },
-      ...prev,
-    ]);
-    setInviteOk(`Invitation envoyée à ${email}.`);
-    form.reset();
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ invitation: Invitation }>(`/api/spaces/${spaceId}/invitations`, {
+        method: "POST",
+        body: { email },
+      });
+      setInvites((prev) => [res.invitation, ...prev]);
+      setInviteOk(`Invitation envoyée à ${email}.`);
+      form.reset();
+      router.refresh();
+    } catch (err) {
+      setInviteError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeInvitation(id: string) {
+    setActionError("");
+    try {
+      await apiFetch(`/api/spaces/${spaceId}/invitations/${id}`, { method: "DELETE" });
+      setInvites((prev) => prev.filter((i) => i.id !== id));
+      router.refresh();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+  }
+
+  async function removeMember(userId: string) {
+    setActionError("");
+    try {
+      await apiFetch(`/api/spaces/${spaceId}/members/${userId}`, { method: "DELETE" });
+      setMembers((prev) => prev.filter((m) => m.userId !== userId));
+      router.refresh();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+  }
+
+  async function leaveSpace() {
+    setActionError("");
+    try {
+      await apiFetch(`/api/spaces/${spaceId}/leave`, { method: "POST" });
+      router.push("/accueil");
+      router.refresh();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
   }
 
   return (
     <div className="grid gap-5">
+      {actionError && (
+        <p role="alert" className="rounded-xl border border-red/40 bg-red-soft px-3.5 py-3 text-sm font-semibold text-red">
+          {actionError}
+        </p>
+      )}
+
       {role === "owner" && (
         <Card>
           <h2 className="text-base font-bold">Inviter une personne</h2>
@@ -304,16 +366,12 @@ export function MembersPanel({
               aria-describedby={inviteError ? "invite-error" : undefined}
               className="min-h-12 w-full flex-1 rounded-xl border border-line-strong bg-surface px-3 py-2"
             />
-            <button type="submit" className={btnPrimary}>
+            <button type="submit" disabled={busy} className={btnPrimary}>
               <Icon name="mail" className="size-5" />
-              Inviter
+              {busy ? "Envoi…" : "Inviter"}
             </button>
           </form>
-          {inviteError && (
-            <p id="invite-error" role="alert" className="mt-2 text-sm font-semibold text-red">
-              {inviteError}
-            </p>
-          )}
+          {inviteError && <ErrorNote>{inviteError}</ErrorNote>}
           {inviteOk && (
             <div className="mt-2">
               <SavedNote>{inviteOk}</SavedNote>
@@ -326,10 +384,7 @@ export function MembersPanel({
         <h2 className="text-base font-bold">Membres de l’espace</h2>
         <ul className="mt-3 grid list-none gap-1 p-0">
           {members.map((member) => (
-            <li
-              key={member.id}
-              className="flex flex-wrap items-center gap-3 rounded-xl px-1 py-2"
-            >
+            <li key={member.userId} className="flex flex-wrap items-center gap-3 rounded-xl px-1 py-2">
               <Avatar label={initials(member.name)} />
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">{member.name}</p>
@@ -346,7 +401,7 @@ export function MembersPanel({
                   description="Cette personne n’aura plus accès aux feuilles de l’espace. Ses contributions déjà validées restent dans l’espace."
                   confirmLabel="Retirer le membre"
                   variant="danger"
-                  onConfirm={() => setMembers((prev) => prev.filter((m) => m.id !== member.id))}
+                  onConfirm={() => removeMember(member.userId)}
                 />
               )}
             </li>
@@ -362,7 +417,7 @@ export function MembersPanel({
               confirmLabel="Quitter l’espace"
               variant="danger"
               small={false}
-              onConfirm={() => router.push("/accueil")}
+              onConfirm={leaveSpace}
             />
           </div>
         )}
@@ -383,7 +438,7 @@ export function MembersPanel({
                   <Icon name="mail" className="size-5 shrink-0 text-ink-2" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{invite.email}</p>
-                    <p className="text-sm text-ink-2">En attente depuis le {invite.dateLabel}</p>
+                    <p className="text-sm text-ink-2">En attente depuis le {formatDate(invite.createdAt)}</p>
                   </div>
                   <Chip tone="amber" icon="clock">
                     En attente
@@ -394,7 +449,7 @@ export function MembersPanel({
                     description={`${invite.email} ne pourra plus rejoindre l’espace avec cette invitation.`}
                     confirmLabel="Révoquer l’invitation"
                     variant="quiet"
-                    onConfirm={() => setInvites((prev) => prev.filter((i) => i.id !== invite.id))}
+                    onConfirm={() => revokeInvitation(invite.id)}
                   />
                 </li>
               ))}
@@ -412,14 +467,21 @@ export function MembersPanel({
 
 /* ---------- S3 : Réglages de l'espace ---------- */
 
-export function SpaceSettingsForm({ space }: { space: MockSpace }) {
+export function SpaceSettingsForm({
+  space,
+}: {
+  space: { id: string; name: string; description: string; outputMode: OutputMode };
+}) {
+  const router = useRouter();
   const [name, setName] = useState(space.name);
   const [description, setDescription] = useState(space.description);
   const [mode, setMode] = useState<OutputMode>(space.outputMode);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [pending, setPending] = useState(false);
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (name.trim().length < 2) {
       setError("Le nom de l’espace est obligatoire.");
@@ -427,11 +489,25 @@ export function SpaceSettingsForm({ space }: { space: MockSpace }) {
       return;
     }
     setError("");
-    setSaved(true);
+    setFormError("");
+    setPending(true);
+    try {
+      await apiFetch(`/api/spaces/${space.id}`, {
+        method: "PATCH",
+        body: { name: name.trim(), description: description.trim(), outputMode: mode },
+      });
+      setSaved(true);
+      router.refresh();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
     <form onSubmit={onSubmit} className="grid gap-5" noValidate>
+      {formError && <ErrorNote>{formError}</ErrorNote>}
       <div>
         <label htmlFor="settings-name" className="mb-1 block text-sm font-semibold text-ink">
           Nom de l’espace
@@ -497,53 +573,86 @@ export function SpaceSettingsForm({ space }: { space: MockSpace }) {
         </div>
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className={btnPrimary}>
-          Enregistrer
+        <button type="submit" disabled={pending} className={btnPrimary}>
+          {pending ? "Enregistrement…" : "Enregistrer"}
         </button>
-        {saved && <SavedNote>Espace mis à jour (démonstration).</SavedNote>}
+        {saved && <SavedNote>Espace mis à jour.</SavedNote>}
       </div>
     </form>
   );
 }
 
-export function DeleteSpaceButton({ spaceName }: { spaceName: string }) {
+export function DeleteSpaceButton({ spaceId, spaceName }: { spaceId: string; spaceName: string }) {
   const router = useRouter();
+  const [error, setError] = useState("");
+
+  async function remove() {
+    setError("");
+    try {
+      await apiFetch(`/api/spaces/${spaceId}`, { method: "DELETE" });
+      router.push("/accueil");
+      router.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   return (
-    <ConfirmAction
-      label="Supprimer l’espace"
-      icon="trash"
-      title={`Supprimer « ${spaceName} » ?`}
-      description="Toutes les feuilles, les photos restantes et les exports de cet espace seront supprimés définitivement. Les membres n’y auront plus accès."
-      confirmLabel="Supprimer l’espace"
-      variant="danger"
-      small={false}
-      onConfirm={() => router.push("/accueil")}
-    />
+    <>
+      <ConfirmAction
+        label="Supprimer l’espace"
+        icon="trash"
+        title={`Supprimer « ${spaceName} » ?`}
+        description="Toutes les feuilles, les photos restantes et les exports de cet espace seront supprimés définitivement. Les membres n’y auront plus accès."
+        confirmLabel="Supprimer l’espace"
+        variant="danger"
+        small={false}
+        onConfirm={remove}
+      />
+      {error && <ErrorNote>{error}</ErrorNote>}
+    </>
   );
 }
 
 /* ---------- I1 : Mes invitations ---------- */
 
-export function InvitationsList({ initial }: { initial: MockReceivedInvitation[] }) {
+export function InvitationsList({ initial }: { initial: Invitation[] }) {
+  const router = useRouter();
   const [pending, setPending] = useState(initial);
-  const [handled, setHandled] = useState<
-    { invitation: MockReceivedInvitation; accepted: boolean }[]
-  >([]);
+  const [handled, setHandled] = useState<{ invitation: Invitation; accepted: boolean }[]>([]);
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busyId, setBusyId] = useState("");
 
-  function respond(invitation: MockReceivedInvitation, accepted: boolean) {
-    setPending((prev) => prev.filter((i) => i.id !== invitation.id));
-    setHandled((prev) => [{ invitation, accepted }, ...prev]);
-    setNotice(
-      accepted
-        ? `Invitation à « ${invitation.spaceName} » acceptée.`
-        : `Invitation à « ${invitation.spaceName} » refusée.`,
-    );
+  async function respond(invitation: Invitation, accepted: boolean) {
+    setError("");
+    setNotice("");
+    setBusyId(invitation.id);
+    try {
+      await apiFetch(`/api/invitations/${invitation.id}/${accepted ? "accept" : "decline"}`, {
+        method: "POST",
+      });
+      setPending((prev) => prev.filter((i) => i.id !== invitation.id));
+      setHandled((prev) => [{ invitation, accepted }, ...prev]);
+      setNotice(
+        accepted
+          ? `Invitation à « ${invitation.spaceName} » acceptée.`
+          : `Invitation à « ${invitation.spaceName} » refusée.`,
+      );
+      router.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusyId("");
+    }
   }
 
   return (
     <div className="grid gap-6">
-      <div aria-live="polite">{notice && <SavedNote>{notice}</SavedNote>}</div>
+      <div aria-live="polite">
+        {notice && <SavedNote>{notice}</SavedNote>}
+        {error && <ErrorNote>{error}</ErrorNote>}
+      </div>
 
       {pending.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line-strong bg-surface px-6 py-10 text-center">
@@ -560,7 +669,7 @@ export function InvitationsList({ initial }: { initial: MockReceivedInvitation[]
                 <div className="min-w-0">
                   <p className="font-bold">{invitation.spaceName}</p>
                   <p className="mt-1 text-sm text-ink-2">
-                    Invitation de {invitation.invitedByName} · {invitation.dateLabel}
+                    Invitation de {invitation.invitedByName} · {formatDate(invitation.createdAt)}
                   </p>
                   <p className="mt-0.5 text-sm text-ink-2">
                     Envoyée à {invitation.email} (rôle contributeur)
@@ -569,6 +678,7 @@ export function InvitationsList({ initial }: { initial: MockReceivedInvitation[]
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
+                    disabled={busyId === invitation.id}
                     onClick={() => respond(invitation, true)}
                     className={btnPrimary}
                   >
@@ -577,6 +687,7 @@ export function InvitationsList({ initial }: { initial: MockReceivedInvitation[]
                   </button>
                   <button
                     type="button"
+                    disabled={busyId === invitation.id}
                     onClick={() => respond(invitation, false)}
                     className={btnGhost}
                   >
@@ -621,13 +732,16 @@ export function ProfileForm({
 }: {
   initial: { name: string; email: string; language: "fr" | "en"; outputMode: OutputMode };
 }) {
+  const router = useRouter();
   const [name, setName] = useState(initial.name);
   const [language, setLanguage] = useState(initial.language);
   const [outputMode, setOutputMode] = useState(initial.outputMode);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [pending, setPending] = useState(false);
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (name.trim().length < 2) {
       setError("Indiquez votre nom.");
@@ -635,11 +749,25 @@ export function ProfileForm({
       return;
     }
     setError("");
-    setSaved(true);
+    setFormError("");
+    setPending(true);
+    try {
+      await apiFetch("/api/me", {
+        method: "PATCH",
+        body: { name: name.trim(), language, defaultOutputMode: outputMode },
+      });
+      setSaved(true);
+      router.refresh();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
     <form onSubmit={onSubmit} className="grid gap-5" noValidate>
+      {formError && <ErrorNote>{formError}</ErrorNote>}
       <div>
         <label htmlFor="profile-name" className="mb-1 block text-sm font-semibold text-ink">
           Nom
@@ -714,24 +842,49 @@ export function ProfileForm({
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className={btnPrimary}>
-          Enregistrer
+        <button type="submit" disabled={pending} className={btnPrimary}>
+          {pending ? "Enregistrement…" : "Enregistrer"}
         </button>
-        {saved && <SavedNote>Profil enregistré (démonstration).</SavedNote>}
+        {saved && <SavedNote>Profil enregistré.</SavedNote>}
       </div>
     </form>
   );
 }
 
+export function LogoutButton() {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+
+  async function logout() {
+    setPending(true);
+    try {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      /* la session est peut-être déjà fermée : on redirige quand même */
+    }
+    router.push("/bienvenue");
+    router.refresh();
+  }
+
+  return (
+    <button type="button" onClick={logout} disabled={pending} className={`${btnGhost} ${btnSmall}`}>
+      <Icon name="logout" className="size-4" />
+      {pending ? "Déconnexion…" : "Se déconnecter"}
+    </button>
+  );
+}
+
 /* ---------- P3 : Suppression du compte ---------- */
 
-export function DeleteAccountForm() {
+export function DeleteAccountForm({ email }: { email: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descId = useId();
-  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
+  const [formError, setFormError] = useState("");
   const [deleted, setDeleted] = useState(false);
+  const [pending, setPending] = useState(false);
 
   if (deleted) {
     return (
@@ -739,12 +892,12 @@ export function DeleteAccountForm() {
         <span className="mx-auto mb-3 inline-flex size-12 items-center justify-center rounded-full bg-green-soft text-green-hover">
           <Icon name="check" className="size-6" />
         </span>
-        <h2 className="text-lg font-bold">Compte supprimé (démonstration)</h2>
+        <h2 className="text-lg font-bold">Compte supprimé</h2>
         <p className="mx-auto mt-1 max-w-md text-ink-2">
-          Dans l’application complète, le compte et toutes les données associées seraient effacés.
+          Votre compte et toutes les données associées ont été effacés.
         </p>
         <div className="mt-5">
-          <Link href="/accueil" className={btnGhost}>
+          <Link href="/bienvenue" className={btnGhost}>
             Retour à l’accueil
           </Link>
         </div>
@@ -754,27 +907,47 @@ export function DeleteAccountForm() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!password) {
-      setError("Entrez votre mot de passe pour confirmer.");
+    if (confirm.trim().toLowerCase() !== email.toLowerCase()) {
+      setError("Entrez l’adresse email de votre compte pour confirmer.");
       return;
     }
     setError("");
     dialogRef.current?.showModal();
   }
 
+  async function removeAccount() {
+    setFormError("");
+    setPending(true);
+    try {
+      await apiFetch("/api/me", { method: "DELETE", body: { confirm: email } });
+      setDeleted(true);
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
     <>
       <form onSubmit={onSubmit} className="grid gap-4" noValidate>
+        {formError && (
+          <p role="alert" className="rounded-xl border border-red/40 bg-red-soft px-3.5 py-3 text-sm font-semibold text-red">
+            {formError}
+          </p>
+        )}
         <div>
-          <label htmlFor="delete-password" className="mb-1 block text-sm font-semibold text-ink">
-            Mot de passe
+          <label htmlFor="delete-email" className="mb-1 block text-sm font-semibold text-ink">
+            Confirmez avec votre email
           </label>
           <input
-            id="delete-password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            id="delete-email"
+            type="email"
+            autoComplete="username"
+            spellCheck={false}
+            placeholder={email}
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
             aria-describedby={error ? "delete-error" : undefined}
             className="min-h-12 w-full rounded-xl border border-line-strong bg-surface px-3 py-2 sm:max-w-sm"
           />
@@ -785,7 +958,7 @@ export function DeleteAccountForm() {
           )}
         </div>
         <div>
-          <button type="submit" className={btnDanger}>
+          <button type="submit" disabled={pending} className={btnDanger}>
             <Icon name="trash" className="size-5" />
             Supprimer définitivement mon compte
           </button>
@@ -818,13 +991,14 @@ export function DeleteAccountForm() {
           </button>
           <button
             type="button"
+            disabled={pending}
             onClick={() => {
               dialogRef.current?.close();
-              setDeleted(true);
+              removeAccount();
             }}
             className={`${btnDanger} min-h-12 flex-auto`}
           >
-            Supprimer mon compte
+            {pending ? "Suppression…" : "Supprimer mon compte"}
           </button>
         </div>
       </dialog>
@@ -847,5 +1021,3 @@ export function QuotaBar({ used, limit }: { used: number; limit: number }) {
     </div>
   );
 }
-
-export { pluralize };

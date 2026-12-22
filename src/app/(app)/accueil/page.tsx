@@ -2,14 +2,22 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { btnGhost, btnPrimary, btnSmall, Chip, EmptyState, PageHeader } from "@/components/ui";
-import { OUTPUT_MODE_LABEL } from "@/lib/format";
-import { mockQuota, mockReceivedInvitations, mockSpaces } from "@/lib/mock";
+import { OUTPUT_MODE_LABEL, formatDate } from "@/lib/format";
+import { requirePageUser } from "@/server/page-auth";
+import { getUsage } from "@/server/quota";
+import { listMyInvitations, listSpaceSummaries } from "@/server/views";
 
 export const metadata: Metadata = { title: "Mes espaces" };
 
-export default function AccueilPage() {
-  const pendingInvites = mockReceivedInvitations.length;
-  const remaining = Math.max(0, mockQuota.limit - mockQuota.used);
+export default async function AccueilPage() {
+  const user = await requirePageUser();
+  const [spaces, invitations, usage] = await Promise.all([
+    listSpaceSummaries(user.id),
+    listMyInvitations(user.id),
+    getUsage(user.id),
+  ]);
+  const pendingInvites = invitations.length;
+  const remaining = usage.remaining;
 
   return (
     <>
@@ -23,7 +31,7 @@ export default function AccueilPage() {
               className="inline-flex min-h-12 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-semibold text-ink-2 no-underline hover:bg-paper"
             >
               <Icon name="clock" className="size-4" />
-              {mockQuota.used} / {mockQuota.limit} feuilles ce mois-ci
+              {usage.used} / {usage.limit} feuilles ce mois-ci
             </Link>
             <Link href="/espaces/nouveau" className={btnPrimary}>
               <Icon name="plus" className="size-5" />
@@ -45,7 +53,7 @@ export default function AccueilPage() {
         </div>
       )}
 
-      {mockSpaces.length === 0 ? (
+      {spaces.length === 0 ? (
         <EmptyState
           icon="home"
           title="Créez votre premier espace"
@@ -59,10 +67,10 @@ export default function AccueilPage() {
       ) : (
         <>
           <h2 className="mb-3 text-sm font-semibold tracking-wide text-ink-2 uppercase">
-            {mockSpaces.length} espace{mockSpaces.length > 1 ? "s" : ""} · {remaining} feuilles restantes ce mois-ci
+            {spaces.length} espace{spaces.length > 1 ? "s" : ""} · {remaining} feuille{remaining > 1 ? "s" : ""} restante{remaining > 1 ? "s" : ""} ce mois-ci
           </h2>
           <ul className="grid list-none gap-3 p-0 sm:grid-cols-2">
-            {mockSpaces.map((space) => (
+            {spaces.map((space) => (
               <li key={space.id}>
                 <Link
                   href={`/espaces/${space.id}`}
@@ -79,8 +87,8 @@ export default function AccueilPage() {
                   </p>
                   <div className="mt-4 flex items-end justify-between gap-3">
                     <p className="text-sm text-ink-2">
-                      {space.sheetsCount} feuille{space.sheetsCount > 1 ? "s" : ""} · Dernière activité le{" "}
-                      {space.lastActivityLabel}
+                      {space.sheetCount} feuille{space.sheetCount > 1 ? "s" : ""} · Dernière activité le{" "}
+                      {formatDate(space.lastActivityAt ?? space.createdAt)}
                       <span className="mt-0.5 block text-xs">
                         Sortie : {OUTPUT_MODE_LABEL[space.outputMode]}
                       </span>

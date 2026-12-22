@@ -1,14 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
-import { QuotaBar } from "@/components/mock-forms";
+import { QuotaBar } from "@/components/app-forms";
 import { btnQuiet, btnSmall, Card, PageHeader } from "@/components/ui";
-import { mockQuota } from "@/lib/mock";
+import { formatDate } from "@/lib/format";
+import { requirePageUser } from "@/server/page-auth";
+import { getUsage } from "@/server/quota";
 
 export const metadata: Metadata = { title: "Quota" };
 
-export default function QuotaPage() {
-  const remaining = Math.max(0, mockQuota.limit - mockQuota.used);
+export default async function QuotaPage() {
+  const user = await requirePageUser();
+  const usage = await getUsage(user.id);
+  const remaining = usage.remaining;
   const reached = remaining === 0;
 
   return (
@@ -33,8 +37,8 @@ export default function QuotaPage() {
             <div>
               <p className="text-sm font-semibold text-ink-2">Feuilles utilisées ce mois-ci</p>
               <p className="mt-1 text-4xl font-bold tracking-tight">
-                {mockQuota.used}
-                <span className="text-xl font-semibold text-ink-2"> / {mockQuota.limit}</span>
+                {usage.used}
+                <span className="text-xl font-semibold text-ink-2"> / {usage.limit}</span>
               </p>
             </div>
             <div className="text-right">
@@ -43,11 +47,9 @@ export default function QuotaPage() {
             </div>
           </div>
           <div className="mt-5">
-            <QuotaBar used={mockQuota.used} limit={mockQuota.limit} />
+            <QuotaBar used={usage.used} limit={usage.limit} />
           </div>
-          <p className="mt-3 text-sm text-ink-2">
-            Le compteur se remet à zéro le {mockQuota.resetLabel}.
-          </p>
+          <p className="mt-3 text-sm text-ink-2">Le compteur se remet à zéro le {formatDate(usage.resetsAt)}.</p>
         </Card>
 
         <Card className="mt-5">

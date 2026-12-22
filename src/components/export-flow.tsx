@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/icons";
 import {
   btnGhost,
@@ -13,17 +13,30 @@ import {
   EmptyState,
   StatusChip,
 } from "@/components/ui";
-import { buildExportFiles, downloadFile, type ExportFile } from "@/lib/export-build";
-import { EXPORT_FORMAT_LABEL, OUTPUT_MODE_LABEL, pluralize } from "@/lib/format";
-import {
-  getSpaceSheetsServerSnapshot,
-  getSpaceSheetsSnapshot,
-  subscribeSheets,
-} from "@/lib/sheet-store";
-import type { ExportFormat, FileMode, OutputMode } from "@/lib/types";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { EXPORT_FORMAT_LABEL, OUTPUT_MODE_LABEL, formatBytes, formatDate, pluralize } from "@/lib/format";
+import type { ExportFormat, FileMode, OutputMode, SheetStatus } from "@/lib/types";
 
 type SpaceInfo = { id: string; name: string; outputMode: OutputMode };
-type Job = { ids: string[]; format: ExportFormat; fileMode: FileMode };
+
+export type ExportSheetItem = {
+  id: string;
+  title: string;
+  status: SheetStatus;
+  authorName: string;
+  createdAt: string;
+  lineCount: number;
+};
+
+type ExportResult = {
+  id: string;
+  format: ExportFormat;
+  fileMode: FileMode;
+  fileName: string | null;
+  mime: string | null;
+  size: number | null;
+  downloadUrl: string | null;
+};
 
 const FORMATS_BY_MODE: Record<OutputMode, ExportFormat[]> = {
   table: ["xlsx", "csv"],
@@ -37,26 +50,19 @@ const FORMAT_HINT: Record<ExportFormat, string> = {
   pdf: "Un document prêt à imprimer.",
 };
 
-export function ExportFlow({ space }: { space: SpaceInfo }) {
+export function ExportFlow({ space, sheets }: { space: SpaceInfo; sheets: ExportSheetItem[] }) {
   const searchParams = useSearchParams();
   const preselect = searchParams.get("feuilles");
-  const items = useSyncExternalStore(
-    subscribeSheets,
-    () => getSpaceSheetsSnapshot(space.id),
-    () => getSpaceSheetsServerSnapshot(space.id),
-  );
-  const exportable = items.filter((sheet) => sheet.status === "validated" || sheet.status === "needs_review");
-  const skippedCount = items.length - exportable.length;
+  const exportable = sheets.filter((sheet) => sheet.status === "validated");
+  const skippedCount = sheets.length - exportable.length;
 
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const [nonValidatedOk, setNonValidatedOk] = useState(false);
   const [format, setFormat] = useState<ExportFormat>(FORMATS_BY_MODE[space.outputMode][0]);
   const [fileMode, setFileMode] = useState<FileMode>("single");
   const [step, setStep] = useState<"choose" | "preparing" | "done">("choose");
-  const [progress, setProgress] = useState(0);
-  const [job, setJob] = useState<Job | null>(null);
-  const [files, setFiles] = useState<ExportFile[]>([]);
-  const [notice, setNotice] = useState("");
+  const [job, setJob] = useState<{ count: number; format: ExportFormat; fileMode: FileMode } | null>(null);
+  const [result, setResult] = useState<ExportResult | null>(null);
+  const [error, setError] = useState("");
 
   /* Sélection par défaut : la feuille demandée par le lien, sinon toutes les feuilles validées. */
   const defaultSelection = new Set<string>();
@@ -65,70 +71,47 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
     for (const sheet of exportable) if (wanted.has(sheet.id)) defaultSelection.add(sheet.id);
   }
   if (defaultSelection.size === 0) {
-    for (const sheet of exportable) if (sheet.status === "validated") defaultSelection.add(sheet.id);
+    for (const sheet of exportable) defaultSelection.add(sheet.id);
   }
   const selected = picked ?? defaultSelection;
-  const selectedSheetList = exportable.filter((sheet) => selected.has(sheet.id));
-  const selectedIds = selectedSheetList.map((sheet) => sheet.id);
-  const selectedNonValidated = selectedSheetList.filter((sheet) => sheet.status !== "validated");
-  const blocked = selectedNonValidated.length > 0 && !nonValidatedOk;
-
-  useEffect(() => {
-    if (step !== "preparing" || !job) return;
-    const timers = [
-      window.setTimeout(() => setProgress(35), 250),
-      window.setTimeout(() => setProgress(70), 800),
-      window.setTimeout(() => setProgress(100), 1250),
-      window.setTimeout(() => {
-        setFiles(buildExportFiles(space.name, job.ids, job.format, job.fileMode));
-        setStep("done");
-      }, 1600),
-    ];
-    return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [step, job, space.name]);
+  const selectedIds = exportable.filter((sheet) => selected.has(sheet.id)).map((sheet) => sheet.id);
 
   function toggle(id: string) {
     const next = new Set(selected);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setPicked(next);
-    setNonValidatedOk(false);
   }
 
   function selectAll(on: boolean) {
     setPicked(on ? new Set(exportable.map((sheet) => sheet.id)) : new Set<string>());
-    setNonValidatedOk(false);
   }
 
-  function excludeNonValidated() {
-    const drop = new Set(selectedNonValidated.map((sheet) => sheet.id));
-    setPicked(new Set(selectedIds.filter((id) => !drop.has(id))));
-    setNonValidatedOk(false);
-  }
-
-  function startExport() {
-    if (selectedIds.length === 0 || blocked) return;
-    setNotice("");
-    setFiles([]);
-    setProgress(0);
-    setJob({
-      ids: selectedIds,
-      format,
-      fileMode: selectedIds.length > 1 ? fileMode : "single",
-    });
+  async function startExport() {
+    if (selectedIds.length === 0) return;
+    const mode: FileMode = selectedIds.length > 1 ? fileMode : "single";
+    setError("");
+    setResult(null);
+    setJob({ count: selectedIds.length, format, fileMode: mode });
     setStep("preparing");
+    try {
+      const res = await apiFetch<{ export: ExportResult }>(`/api/spaces/${space.id}/exports`, {
+        method: "POST",
+        body: { format, fileMode: mode, sheetIds: selectedIds },
+      });
+      setResult(res.export);
+      setStep("done");
+    } catch (err) {
+      setError(errorMessage(err));
+      setJob(null);
+      setStep("choose");
+    }
   }
 
   function resetExport() {
     setJob(null);
-    setFiles([]);
-    setProgress(0);
+    setResult(null);
     setStep("choose");
-  }
-
-  function handleDownload(file: ExportFile) {
-    downloadFile(file);
-    setNotice(`Téléchargement de ${file.fileName} lancé (démonstration).`);
   }
 
   /* ---------- E2 : Préparation ---------- */
@@ -138,19 +121,14 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
       <Card className="mx-auto max-w-xl text-center">
         <h2 className="text-lg font-bold">Préparation de l’export…</h2>
         <p className="mx-auto mt-1 max-w-sm text-ink-2">
-          {pluralize(job.ids.length, "feuille")} · {EXPORT_FORMAT_LABEL[job.format]} ·{" "}
-          {job.fileMode === "multiple" ? "un fichier par feuille" : "un seul fichier"}
+          {pluralize(job.count, "feuille")} · {EXPORT_FORMAT_LABEL[job.format]} ·{" "}
+          {job.fileMode === "multiple" ? "une archive avec un fichier par feuille" : "un seul fichier"}
         </p>
         <div className="mt-5">
-          <progress
-            className="plume-progress"
-            max={100}
-            value={progress}
-            aria-label="Progression de la préparation de l’export"
-          />
+          <progress className="plume-progress" max={100} aria-label="Préparation de l’export en cours" />
         </div>
         <p role="status" className="mt-2 text-sm font-semibold text-ink-2">
-          {progress} %
+          Le serveur génère le fichier.
         </p>
       </Card>
     );
@@ -158,7 +136,8 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
 
   /* ---------- E3 : Téléchargement ---------- */
 
-  if (step === "done") {
+  if (step === "done" && result) {
+    const isZip = result.mime === "application/zip";
     return (
       <Card>
         <div className="flex items-start gap-3">
@@ -168,43 +147,35 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
           <div>
             <h2 className="text-lg font-bold">Votre export est prêt</h2>
             <p className="mt-1 text-ink-2">
-              {files.length > 1
-                ? `${files.length} fichiers de démonstration : le contenu de vos feuilles est inclus.`
-                : "Fichier de démonstration : le contenu de vos feuilles est inclus."}{" "}
-              La mise en forme réelle (classeur Excel, document Word ou PDF) viendra avec le back-end.
+              {isZip
+                ? "L’archive ZIP contient un fichier par feuille."
+                : "Le fichier contient toutes les feuilles sélectionnées."}
             </p>
           </div>
         </div>
 
         <ul className="mt-5 grid list-none gap-2 p-0">
-          {files.map((file) => (
-            <li
-              key={file.id}
-              className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-paper px-3.5 py-3"
-            >
-              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-green-soft text-green-hover">
-                <Icon name="download" className="size-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold break-all">{file.fileName}</p>
-                <p className="text-sm text-ink-2">{file.sizeLabel}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleDownload(file)}
+          <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-paper px-3.5 py-3">
+            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-green-soft text-green-hover">
+              <Icon name="download" className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold break-all">{result.fileName ?? "export"}</p>
+              <p className="text-sm text-ink-2">{formatBytes(result.size ?? 0)}</p>
+            </div>
+            {result.downloadUrl && (
+              <a
+                href={result.downloadUrl}
+                download={result.fileName ?? undefined}
                 className={`${btnPrimary} ${btnSmall}`}
-                aria-label={`Télécharger ${file.fileName}`}
+                aria-label={`Télécharger ${result.fileName ?? "l’export"}`}
               >
                 <Icon name="download" className="size-4" />
                 Télécharger
-              </button>
-            </li>
-          ))}
+              </a>
+            )}
+          </li>
         </ul>
-
-        <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm font-semibold text-green-hover">
-          {notice}
-        </p>
 
         <div className="mt-4 flex items-start gap-2 rounded-xl border border-blue bg-blue-soft px-3.5 py-3 text-sm text-blue">
           <Icon name="clock" className="mt-0.5 size-4 shrink-0" />
@@ -232,11 +203,11 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
     return (
       <EmptyState
         icon="download"
-        title={items.length === 0 ? "Aucune feuille à exporter" : "Aucune feuille prête à exporter"}
+        title={sheets.length === 0 ? "Aucune feuille à exporter" : "Aucune feuille validée à exporter"}
         text={
-          items.length === 0
+          sheets.length === 0
             ? "Ajoutez une première feuille, corrigez-la puis validez-la. Elle pourra ensuite être exportée."
-            : "Les feuilles en traitement, en échec ou sans lignes ne peuvent pas être exportées. Validez une feuille pour l’exporter."
+            : "Seules les feuilles validées peuvent être exportées. Validez une feuille à corriger pour l’exporter."
         }
       >
         <Link href={`/espaces/${space.id}/ajouter`} className={btnPrimary}>
@@ -252,6 +223,12 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
 
   return (
     <div className="grid gap-5">
+      {error && (
+        <p role="alert" className="rounded-2xl border border-red/40 bg-red-soft px-4 py-3 text-sm font-semibold text-red">
+          {error}
+        </p>
+      )}
+
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -291,7 +268,7 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold">{sheet.title}</span>
                     <span className="mt-0.5 block text-sm text-ink-2">
-                      {sheet.authorName} · {sheet.dateLabel}
+                      {sheet.authorName} · {formatDate(sheet.createdAt)}
                       {sheet.lineCount > 0 ? ` · ${pluralize(sheet.lineCount, "ligne")}` : ""}
                     </span>
                   </span>
@@ -304,58 +281,12 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
 
         {skippedCount > 0 && (
           <p className="mt-3 text-sm text-ink-2">
-            {pluralize(skippedCount, "autre feuille", "autres feuilles")} (en traitement, en échec ou
-            sans lignes) ne peu{skippedCount > 1 ? "vent" : "t"} pas être exportée
-            {skippedCount > 1 ? "s" : ""}.
+            {pluralize(skippedCount, "autre feuille", "autres feuilles")} (en attente, en traitement, à
+            corriger ou en échec) ne peu{skippedCount > 1 ? "vent" : "t"} pas être exportée
+            {skippedCount > 1 ? "s" : ""}. Seules les feuilles validées sont exportées.
           </p>
         )}
       </Card>
-
-      {selectedNonValidated.length > 0 && (
-        <div
-          role="alert"
-          className={`rounded-2xl border p-4 ${
-            nonValidatedOk ? "border-line-strong bg-surface" : "border-amber bg-amber-soft"
-          }`}
-        >
-          <p
-            className={`flex items-start gap-2 font-semibold ${
-              nonValidatedOk ? "text-ink" : "text-amber-ink"
-            }`}
-          >
-            <Icon name="alert" className="mt-0.5 size-5 shrink-0" />
-            {pluralize(
-              selectedNonValidated.length,
-              "feuille n’est pas encore validée",
-              "feuilles ne sont pas encore validées",
-            )}
-          </p>
-          <p className="mt-1 text-sm text-ink-2">
-            Les lignes à vérifier seront exportées telles quelles. Vous pouvez inclure ces feuilles
-            ou les exclure de l’export.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {nonValidatedOk ? (
-              <button type="button" onClick={excludeNonValidated} className={`${btnGhost} ${btnSmall}`}>
-                Exclure ces feuilles
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setNonValidatedOk(true)}
-                  className={`${btnPrimary} ${btnSmall}`}
-                >
-                  Les inclure quand même
-                </button>
-                <button type="button" onClick={excludeNonValidated} className={`${btnGhost} ${btnSmall}`}>
-                  Exclure ces feuilles
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
 
       <Card>
         <fieldset>
@@ -435,7 +366,7 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
               <span>
                 <span className="block font-semibold">Un fichier par feuille</span>
                 <span className="mt-0.5 block text-sm text-ink-2">
-                  Un fichier séparé pour chaque feuille.
+                  Une archive ZIP avec un fichier séparé pour chaque feuille.
                 </span>
               </span>
             </label>
@@ -463,7 +394,7 @@ export function ExportFlow({ space }: { space: SpaceInfo }) {
         <button
           type="button"
           onClick={startExport}
-          disabled={selectedIds.length === 0 || blocked}
+          disabled={selectedIds.length === 0}
           className={btnPrimary}
         >
           <Icon name="download" className="size-5" />

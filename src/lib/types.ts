@@ -89,6 +89,27 @@ export type ExportRecord = {
   expiresAt: string;
 };
 
+export type SheetDetail = {
+  id: string;
+  spaceId: string;
+  spaceName: string;
+  title: string;
+  kind: SheetKind;
+  status: SheetStatus;
+  authorId: string;
+  authorName: string;
+  columns: string[];
+  hasPhoto: boolean;
+  photoUrl: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  validatedAt: string | null;
+  rows: SheetRow[];
+  role: Role;
+  canEdit: boolean;
+};
+
 export type ActionState = {
   error?: string;
   success?: string;

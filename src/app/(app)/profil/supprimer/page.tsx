@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
-import { DeleteAccountForm } from "@/components/mock-forms";
+import { DeleteAccountForm } from "@/components/app-forms";
 import { btnQuiet, btnSmall, Card, PageHeader } from "@/components/ui";
+import { requirePageUser } from "@/server/page-auth";
 
 export const metadata: Metadata = { title: "Supprimer mon compte" };
 
@@ -13,7 +14,8 @@ const consequences = [
   "Cette action est définitive et ne peut pas être annulée.",
 ];
 
-export default function DeleteAccountPage() {
+export default async function DeleteAccountPage() {
+  const user = await requirePageUser();
   return (
     <>
       <PageHeader
@@ -34,7 +36,7 @@ export default function DeleteAccountPage() {
         </Card>
 
         <div className="mt-5">
-          <DeleteAccountForm />
+          <DeleteAccountForm email={user.email} />
         </div>
 
         <p className="mt-4">

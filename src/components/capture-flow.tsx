@@ -5,7 +5,8 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { Icon } from "@/components/icons";
 import { TaskTopbar } from "@/components/task-topbar";
 import { btnGhost, btnPrimary, Card } from "@/components/ui";
-import { createSheetFromCapture } from "@/lib/sheet-store";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 
 type Quality = { blur: boolean; dark: boolean; bright: boolean; cut: boolean };
 
@@ -75,23 +76,26 @@ export function CaptureFlow({ spaceId, spaceName }: { spaceId: string; spaceName
   const importRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<"capture" | "quality">("capture");
   const [preview, setPreview] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [quality, setQuality] = useState<Quality | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+    const picked = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!picked) return;
     setError("");
-    if (file.size > 8 * 1024 * 1024) {
+    if (picked.size > 8 * 1024 * 1024) {
       setError("La photo dépasse 8 Mo. Reprenez-la ou choisissez une image plus légère.");
       return;
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(picked);
     try {
       const result = await analyse(url);
+      if (preview) URL.revokeObjectURL(preview);
       setPreview(url);
+      setFile(picked);
       setQuality(result);
       setStep("quality");
     } catch {
@@ -101,16 +105,39 @@ export function CaptureFlow({ spaceId, spaceName }: { spaceId: string; spaceName
   }
 
   function retake() {
+    if (preview) URL.revokeObjectURL(preview);
     setPreview(null);
+    setFile(null);
     setQuality(null);
+    setError("");
     setStep("capture");
   }
 
-  function usePhoto() {
-    if (!preview || busy) return;
+  async function usePhoto() {
+    if (!preview || !file || busy) return;
     setBusy(true);
-    const id = createSheetFromCapture(spaceId, preview);
-    router.push(`/feuilles/${id}`);
+    setError("");
+    try {
+      // 1. Crée la feuille et obtient une URL de téléversement signée.
+      const created = await apiFetch<{ sheetId: string; uploadUrl: string }>(
+        `/api/spaces/${spaceId}/sheets`,
+        {
+          method: "POST",
+          body: { title: `Feuille du ${formatDate(new Date().toISOString())}`, kind: "list" },
+        },
+      );
+      // 2. Envoie la photo sur l'URL signée.
+      await apiFetch<{ ok: boolean }>(created.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "image/jpeg" },
+        body: file,
+      });
+      // 3. La page de la feuille lance la lecture IA et suit son état.
+      router.push(`/feuilles/${created.sheetId}`);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
   }
 
   const issues: string[] = [];
@@ -230,8 +257,14 @@ export function CaptureFlow({ spaceId, spaceName }: { spaceId: string; spaceName
                 </>
               )}
 
+              {error && (
+                <p role="alert" className="mt-3 text-sm font-semibold text-red">
+                  {error}
+                </p>
+              )}
+
               <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-                <button type="button" onClick={retake} className={`${btnGhost} w-full sm:w-auto`}>
+                <button type="button" onClick={retake} disabled={busy} className={`${btnGhost} w-full sm:w-auto`}>
                   <Icon name="camera" className="size-5" />
                   Reprendre
                 </button>

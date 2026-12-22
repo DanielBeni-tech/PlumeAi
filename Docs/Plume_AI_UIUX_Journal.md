@@ -294,3 +294,30 @@ Mémoire des discussions UI/UX. Procédure associée : `.claude/skills/plume-uiu
 
 ### Prochaine étape
 - Brancher les écrans (comptes, espaces, feuilles, exports, historique) sur les routes API réelles, puis valider avec une vraie clé IA.
+
+## Entrée 10 — Branchement des écrans sur l'API réelle
+
+### Ce qui a été fait
+1. Lecture serveur pour les pages : `src/server/views.ts` (espaces, détail d'espace + membres, feuilles avec nombre de lignes et de doutes, invitations reçues/envoyées, recherche) et `src/server/page-auth.ts` (redirection vers `/connexion` sans session).
+2. Coquille protégée : `(app)/layout.tsx` vérifie la session et transmet le nom réel de l'utilisateur à `AppShell` (avatar = initiales). Les pages `/feuilles/[id]` et `/espaces/[id]/ajouter` vérifient aussi la session.
+3. Authentification branchée : inscription, connexion, déconnexion, mot de passe oublié et réinitialisation (`/mot-de-passe-oublie?token=…`) appellent les routes `/api/auth/*`. Le bouton Google simulé et les mentions « démonstration » sont retirés.
+4. Formulaires réels (`src/components/app-forms.tsx`) : nouvel espace, membres (inviter, retirer, révoquer, quitter), réglages et suppression d'espace, invitations reçues (accepter/refuser), profil, déconnexion, suppression de compte (confirmation par l'email du compte, comme l'exige l'API).
+5. Parcours photo : `CaptureFlow` crée la feuille (`POST /api/spaces/[id]/sheets`), envoie l'image sur l'URL signée (`PUT`), puis ouvre `/feuilles/[id]` qui lance la lecture IA et suit l'état par interrogation toutes les 2 s.
+6. Correction (`SheetViewClient`) : lignes multi-colonnes éditables, titre modifiable, enregistrement automatique différé (700 ms) via `PATCH /api/sheets/[id]` et `PUT /api/sheets/[id]/rows`, validation (photo supprimée), nouvelle tentative, suppression. Back-end ajusté : `replaceRows` conserve l'identifiant, la confiance et le doute des lignes dont le texte n'a pas changé.
+7. Export (`ExportFlow`) : seules les feuilles validées sont sélectionnables ; `POST /api/spaces/[id]/exports` génère le vrai fichier (xlsx/csv ou docx/pdf, ZIP si un fichier par feuille) ; lien de téléchargement signé valable 24 h.
+8. Historique et recherche : `searchForUser` filtre espaces, titres, auteurs et contenu des lignes ; les lignes trouvées sont listées avec lien vers la feuille.
+9. Supprimés : `src/lib/mock.ts`, `src/lib/sheet-store.ts`, `src/lib/export-build.ts`, `src/components/mock-forms.tsx` (plus aucune donnée de démonstration).
+10. Vérifié : `tsc --noEmit` et `npm run lint` OK ; test de bout en bout réel (serveur dev + faux fournisseur IA local, 42 vérifications) : redirection sans session, inscription, espace, téléversement, extraction et doute, édition d'une ligne sans effacer le doute des autres, quota, validation et suppression de photo, exports xlsx/csv→ZIP/pdf/docx téléchargés, invitation et acceptation, lecture seule d'un contributeur, toutes les pages protégées en 200, déconnexion.
+
+### Décisions prises
+- **Pages en composants serveur** lisant directement la base via `src/server/views.ts` ; les mutations et parcours interactifs passent par les routes API existantes.
+- **Suppression de compte** : confirmation par saisie de l'email (alignée sur `DELETE /api/me`), au lieu du mot de passe affiché en démonstration.
+- **Exports** : seules les feuilles validées sont proposées (règle du back-end) ; l'option « inclure les feuilles non validées » de la démonstration est retirée.
+
+### Limites
+- Les interactions purement navigateur (saisie dans les formulaires, autosave, clic sur le lien de téléchargement, suivi de lecture en direct) n'ont pas été cliquées dans un vrai navigateur : seuls les appels API et le rendu serveur des pages ont été vérifiés.
+- Envoi réel des emails (invitations, réinitialisation) toujours non branché ; `EXPOSE_RESET_TOKEN=true` reste pour le développement.
+- Clé IA réelle toujours à fournir ; les essais utilisent un faux fournisseur local.
+
+### Prochaine étape
+- Valider avec une vraie clé IA et brancher l'envoi des emails transactionnels.

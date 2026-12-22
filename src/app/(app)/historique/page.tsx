@@ -10,18 +10,22 @@ import {
   PageHeader,
   StatusChip,
 } from "@/components/ui";
-import { pluralize } from "@/lib/format";
-import { searchMock } from "@/lib/mock";
+import { formatDate, pluralize } from "@/lib/format";
+import type { SheetStatus } from "@/lib/types";
+import { requirePageUser } from "@/server/page-auth";
+import { searchForUser } from "@/server/views";
 
 export const metadata: Metadata = { title: "Historique et recherche" };
 
 type Props = { searchParams: Promise<{ q?: string }> };
 
 export default async function HistoryPage({ searchParams }: Props) {
+  const user = await requirePageUser();
   const { q = "" } = await searchParams;
   const query = q.trim();
-  const groups = searchMock(query);
+  const { groups, rows } = await searchForUser(user.id, query);
   const totalSheets = groups.reduce((sum, group) => sum + group.sheets.length, 0);
+  const nothing = query.length > 0 && groups.length === 0 && rows.length === 0;
 
   return (
     <>
@@ -63,7 +67,7 @@ export default async function HistoryPage({ searchParams }: Props) {
         )}
       </form>
 
-      {groups.length === 0 ? (
+      {nothing ? (
         <EmptyState
           icon="search"
           title={`Aucun résultat pour « ${query} »`}
@@ -81,7 +85,7 @@ export default async function HistoryPage({ searchParams }: Props) {
               : `${pluralize(groups.length, "espace")} · ${pluralize(totalSheets, "feuille")}`}
           </p>
           <div className="grid gap-5">
-            {groups.map(({ space, role, sheets }) => (
+            {groups.map(({ space, sheets }) => (
               <section
                 key={space.id}
                 aria-labelledby={`space-${space.id}`}
@@ -97,39 +101,64 @@ export default async function HistoryPage({ searchParams }: Props) {
                       <Icon name="chevronRight" className="size-4" />
                     </Link>
                   </h2>
-                  <Chip tone={role === "owner" ? "green" : "neutral"}>
-                    {role === "owner" ? "Propriétaire" : "Contributeur"}
+                  <Chip tone={space.role === "owner" ? "green" : "neutral"}>
+                    {space.role === "owner" ? "Propriétaire" : "Contributeur"}
                   </Chip>
                 </div>
                 {sheets.length === 0 ? (
                   <p className="px-5 py-4 text-sm text-ink-2">Aucune feuille dans cet espace.</p>
                 ) : (
                   <ul className="grid list-none p-0">
-                    {sheets.map((sheet, index) => {
-                      const href = `/feuilles/${sheet.id}`;
-                      return (
-                        <li key={sheet.id} className={index > 0 ? "border-t border-line" : ""}>
-                          <Link
-                            href={href}
-                            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 no-underline hover:bg-paper"
-                          >
-                            <span className="min-w-0">
-                              <span className="block font-semibold text-ink">{sheet.title}</span>
-                              <span className="mt-0.5 block text-sm text-ink-2">
-                                {sheet.dateLabel} · {sheet.authorName}
-                                {sheet.lineCount > 0 ? ` · ${pluralize(sheet.lineCount, "ligne")}` : ""}
-                              </span>
+                    {sheets.map((sheet, index) => (
+                      <li key={sheet.id} className={index > 0 ? "border-t border-line" : ""}>
+                        <Link
+                          href={`/feuilles/${sheet.id}`}
+                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 no-underline hover:bg-paper"
+                        >
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-ink">{sheet.title}</span>
+                            <span className="mt-0.5 block text-sm text-ink-2">
+                              {formatDate(sheet.createdAt)} · {sheet.authorName}
+                              {sheet.lineCount > 0 ? ` · ${pluralize(sheet.lineCount, "ligne")}` : ""}
                             </span>
-                            <StatusChip status={sheet.status} />
-                          </Link>
-                        </li>
-                      );
-                    })}
+                          </span>
+                          <StatusChip status={sheet.status as SheetStatus} />
+                        </Link>
+                      </li>
+                    ))}
                   </ul>
                 )}
               </section>
             ))}
           </div>
+
+          {rows.length > 0 && (
+            <section aria-labelledby="rows-title" className="mt-6">
+              <h2 id="rows-title" className="mb-3 text-base font-bold">
+                Lignes trouvées
+              </h2>
+              <ul className="grid list-none gap-2 p-0">
+                {rows.map((row) => (
+                  <li key={row.rowId}>
+                    <Link
+                      href={`/feuilles/${row.sheetId}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3 no-underline hover:border-line-strong"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-ink">
+                          {row.cells.filter((cell) => cell.trim() !== "").join(" · ") || "(vide)"}
+                        </span>
+                        <span className="mt-0.5 block text-sm text-ink-2">
+                          {row.sheetTitle} · {row.spaceName}
+                        </span>
+                      </span>
+                      <Icon name="chevronRight" className="size-5 shrink-0 text-ink-2" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </>

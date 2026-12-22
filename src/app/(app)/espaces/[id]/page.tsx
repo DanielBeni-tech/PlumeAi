@@ -1,36 +1,29 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Icon } from "@/components/icons";
 import { SheetList } from "@/components/sheet-list";
 import { SpaceTabs } from "@/components/space-tabs";
 import { btnGhost, btnPrimary, btnSmall, Chip, PageHeader } from "@/components/ui";
 import { OUTPUT_MODE_LABEL } from "@/lib/format";
-import { getMockSpace } from "@/lib/mock";
+import { requirePageUser } from "@/server/page-auth";
+import { getSpaceDetail, listSheetsForSpace } from "@/server/views";
 
-type Props = {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ nom?: string; mode?: string }>;
-};
+type Props = { params: Promise<{ id: string }> };
 
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const sp = await searchParams;
-  return { title: getMockSpace(id, sp.nom).name };
+  const user = await requirePageUser();
+  const space = await getSpaceDetail(user.id, id);
+  return { title: space?.name ?? "Espace" };
 }
 
-export default async function SpacePage({ params, searchParams }: Props) {
+export default async function SpacePage({ params }: Props) {
   const { id } = await params;
-  const sp = await searchParams;
-  const base = getMockSpace(id, sp.nom);
-  const space = sp.nom
-    ? {
-        ...base,
-        name: sp.nom,
-        outputMode: sp.mode === "pages" ? ("pages" as const) : base.outputMode,
-      }
-    : base;
+  const user = await requirePageUser();
+  const [space, sheets] = await Promise.all([getSpaceDetail(user.id, id), listSheetsForSpace(user.id, id)]);
+  if (!space || !sheets) notFound();
   const isOwner = space.role === "owner";
-  const addHref = `/espaces/${id}/ajouter${sp.nom ? `?nom=${encodeURIComponent(sp.nom)}` : ""}`;
 
   return (
     <>
@@ -51,7 +44,7 @@ export default async function SpacePage({ params, searchParams }: Props) {
               <Icon name="download" className="size-5" />
               Exporter
             </Link>
-            <Link href={addHref} className={btnPrimary}>
+            <Link href={`/espaces/${id}/ajouter`} className={btnPrimary}>
               <Icon name="camera" className="size-5" />
               Ajouter une feuille
             </Link>
@@ -61,7 +54,7 @@ export default async function SpacePage({ params, searchParams }: Props) {
 
       <SpaceTabs spaceId={id} active="feuilles" isOwner={isOwner} />
 
-      <SheetList spaceId={id} />
+      <SheetList spaceId={id} items={sheets} />
     </>
   );
 }

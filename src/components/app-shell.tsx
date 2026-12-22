@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 import { AppNav } from "@/components/app-nav";
 import { OfflineBanner } from "@/components/offline-banner";
 import { Avatar } from "@/components/ui";
-import { initials, mockUser } from "@/lib/mock";
+import { initials } from "@/lib/format";
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, userName }: { children: ReactNode; userName: string }) {
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface/70 px-4 py-5 md:flex">
@@ -43,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Ouvrir mon profil"
             className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-full no-underline"
           >
-            <Avatar label={initials(mockUser.name)} className="size-9" />
+            <Avatar label={initials(userName)} className="size-9" />
           </Link>
         </header>
 

@@ -1,32 +1,35 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ExportFlow } from "@/components/export-flow";
+import { ExportFlow, type ExportSheetItem } from "@/components/export-flow";
 import { Chip, PageHeader } from "@/components/ui";
 import { OUTPUT_MODE_LABEL } from "@/lib/format";
-import { getMockSpace } from "@/lib/mock";
+import { requirePageUser } from "@/server/page-auth";
+import { getSpaceDetail, listSheetsForSpace } from "@/server/views";
 
-type Props = {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ nom?: string; mode?: string }>;
-};
+type Props = { params: Promise<{ id: string }> };
 
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const sp = await searchParams;
-  return { title: `Exporter · ${getMockSpace(id, sp.nom).name}` };
+  const user = await requirePageUser();
+  const space = await getSpaceDetail(user.id, id);
+  return { title: `Exporter · ${space?.name ?? "Espace"}` };
 }
 
-export default async function ExporterPage({ params, searchParams }: Props) {
+export default async function ExporterPage({ params }: Props) {
   const { id } = await params;
-  const sp = await searchParams;
-  const base = getMockSpace(id, sp.nom);
-  const space = sp.nom
-    ? {
-        ...base,
-        name: sp.nom,
-        outputMode: sp.mode === "pages" ? ("pages" as const) : base.outputMode,
-      }
-    : base;
+  const user = await requirePageUser();
+  const [space, sheets] = await Promise.all([getSpaceDetail(user.id, id), listSheetsForSpace(user.id, id)]);
+  if (!space || !sheets) notFound();
+
+  const items: ExportSheetItem[] = sheets.map((sheet) => ({
+    id: sheet.id,
+    title: sheet.title,
+    status: sheet.status,
+    authorName: sheet.authorName,
+    createdAt: sheet.createdAt,
+    lineCount: sheet.lineCount,
+  }));
 
   return (
     <>
@@ -47,7 +50,10 @@ export default async function ExporterPage({ params, searchParams }: Props) {
           </div>
         }
       >
-        <ExportFlow space={{ id: space.id, name: space.name, outputMode: space.outputMode }} />
+        <ExportFlow
+          space={{ id: space.id, name: space.name, outputMode: space.outputMode }}
+          sheets={items}
+        />
       </Suspense>
     </>
   );

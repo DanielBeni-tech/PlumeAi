@@ -51,7 +51,7 @@ Voir `.env.example` : `DATABASE_URL`, `DATABASE_SSL`, `SIGNING_SECRET`, `PHOTO_D
 - `/espaces/[id]/exporter` — export (Excel, CSV, Word, PDF)
 - `/connexion`, `/inscription`, `/mot-de-passe-oublie`, `/bienvenue` — comptes
 
-Les écrans utilisent encore les données de démonstration (localStorage) ; les routes API du back-end sont prêtes dans `src/app/api/`.
+Les écrans sont branchés sur l’API réelle : les pages lisent les données côté serveur (`src/server/views.ts`) après contrôle de session (`src/server/page-auth.ts`), et les formulaires, la capture photo, la correction, les exports et les invitations appellent les routes `src/app/api/` via `src/lib/api.ts`. Sans session, `/accueil` et les autres écrans protégés redirigent vers `/connexion`.
 
 ## API (back-end)
 

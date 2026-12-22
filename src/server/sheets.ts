@@ -97,8 +97,9 @@ export async function loadSheetDetail(userId: string, sheetId: string) {
   );
   if (!sheets[0]) throw new ApiError(404, "not_found", "Feuille introuvable.");
   const rows = await fetchRows(sheetId);
+  const spaces = await query<{ name: string }>("select name from spaces where id = $1", [access.spaceId]);
   const canEdit = access.role === "owner" || access.authorId === userId;
-  return { ...serializeSheet(sheets[0], rows), role: access.role, canEdit };
+  return { ...serializeSheet(sheets[0], rows), spaceName: spaces[0]?.name ?? "", role: access.role, canEdit };
 }
 
 /** Crée une feuille en statut « uploaded » et renvoie l'URL de téléversement signée. */
@@ -259,15 +260,40 @@ export async function replaceRows(
   }
   if (prepared.length > 500) throw new ApiError(400, "invalid_input", "Trop de lignes (500 maximum).");
 
+  const existing = await query<{ id: string; cells: string[]; confidence: number | null; doubt: boolean }>(
+    "select id, cells, confidence, doubt from sheet_rows where sheet_id = $1",
+    [sheetId],
+  );
+  const previous = new Map(existing.map((r) => [r.id, r]));
+
   await withTransaction(async (client) => {
-    // Les identifiants fournis qui appartiennent déjà à la feuille sont conservés (confiance, doute).
     await client.query("delete from sheet_rows where sheet_id = $1", [sheetId]);
     for (const row of prepared) {
-      await client.query(
-        `insert into sheet_rows (sheet_id, position, cells, confidence, doubt, updated_by)
-         values ($1, $2, $3, null, false, $4)`,
-        [sheetId, row.position, JSON.stringify(row.cells), userId],
-      );
+      const prev = row.id ? previous.get(row.id) : undefined;
+      if (prev) {
+        // Ligne existante : on garde son identifiant, sa confiance et son doute si le texte n'a pas changé.
+        const unchanged =
+          prev.cells.length === row.cells.length && prev.cells.every((cell, i) => cell === row.cells[i]);
+        await client.query(
+          `insert into sheet_rows (id, sheet_id, position, cells, confidence, doubt, updated_by)
+           values ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            prev.id,
+            sheetId,
+            row.position,
+            JSON.stringify(row.cells),
+            unchanged ? prev.confidence : null,
+            unchanged ? prev.doubt : false,
+            userId,
+          ],
+        );
+      } else {
+        await client.query(
+          `insert into sheet_rows (sheet_id, position, cells, confidence, doubt, updated_by)
+           values ($1, $2, $3, null, false, $4)`,
+          [sheetId, row.position, JSON.stringify(row.cells), userId],
+        );
+      }
     }
     await client.query("update sheets set columns = $2, updated_at = now() where id = $1", [
       sheetId,

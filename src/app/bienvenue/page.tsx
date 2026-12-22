@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth-shell";
 import { Icon } from "@/components/icons";
-import { btnGhost, btnPrimary, btnQuiet } from "@/components/ui";
+import { btnGhost, btnPrimary } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Bienvenue" };
 
@@ -23,11 +23,6 @@ export default function BienvenuePage() {
           Se connecter
         </Link>
       </div>
-      <p className="mt-5 text-center">
-        <Link href="/accueil" className={`${btnQuiet} text-sm`}>
-          Découvrir l’application de démonstration
-        </Link>
-      </p>
     </AuthShell>
   );
 }

@@ -1,23 +1,10 @@
-"use client";
-
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
 import { Icon } from "@/components/icons";
 import { btnPrimary, EmptyState, StatusChip } from "@/components/ui";
-import { pluralize } from "@/lib/format";
-import {
-  getSpaceSheetsServerSnapshot,
-  getSpaceSheetsSnapshot,
-  subscribeSheets,
-} from "@/lib/sheet-store";
+import { formatDate, pluralize } from "@/lib/format";
+import type { SheetListItem } from "@/server/views";
 
-export function SheetList({ spaceId }: { spaceId: string }) {
-  const items = useSyncExternalStore(
-    subscribeSheets,
-    () => getSpaceSheetsSnapshot(spaceId),
-    () => getSpaceSheetsServerSnapshot(spaceId),
-  );
-
+export function SheetList({ spaceId, items }: { spaceId: string; items: SheetListItem[] }) {
   if (items.length === 0) {
     return (
       <EmptyState
@@ -44,7 +31,7 @@ export function SheetList({ spaceId }: { spaceId: string }) {
             <div className="min-w-0">
               <h3 className="font-bold text-ink">{sheet.title}</h3>
               <p className="mt-1 text-sm text-ink-2">
-                Ajoutée par {sheet.authorName} · {sheet.dateLabel}
+                Ajoutée par {sheet.authorName} · {formatDate(sheet.createdAt)}
                 {sheet.lineCount > 0 ? ` · ${pluralize(sheet.lineCount, "ligne")}` : ""}
               </p>
             </div>

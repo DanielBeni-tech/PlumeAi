@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
-import { NewSpaceForm } from "@/components/mock-forms";
+import { NewSpaceForm } from "@/components/app-forms";
 import { btnQuiet, btnSmall, Card, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Nouvel espace" };

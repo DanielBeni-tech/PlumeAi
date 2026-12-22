@@ -1,14 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
-import { ProfileForm, QuotaBar } from "@/components/mock-forms";
+import { LogoutButton, ProfileForm, QuotaBar } from "@/components/app-forms";
 import { btnGhost, btnSmall, Card, PageHeader } from "@/components/ui";
-import { mockQuota, mockUser } from "@/lib/mock";
+import { formatDate } from "@/lib/format";
+import { requirePageUser } from "@/server/page-auth";
+import { getUsage } from "@/server/quota";
 
 export const metadata: Metadata = { title: "Profil" };
 
-export default function ProfilePage() {
-  const remaining = Math.max(0, mockQuota.limit - mockQuota.used);
+export default async function ProfilePage() {
+  const user = await requirePageUser();
+  const usage = await getUsage(user.id);
 
   return (
     <>
@@ -20,10 +23,10 @@ export default function ProfilePage() {
         <Card>
           <ProfileForm
             initial={{
-              name: mockUser.name,
-              email: mockUser.email,
-              language: "fr",
-              outputMode: "table",
+              name: user.name,
+              email: user.email,
+              language: user.language,
+              outputMode: user.defaultOutputMode,
             }}
           />
         </Card>
@@ -35,14 +38,14 @@ export default function ProfilePage() {
               Quota du mois
             </h2>
             <p className="mt-3 text-2xl font-bold">
-              {mockQuota.used} <span className="text-base font-semibold text-ink-2">/ {mockQuota.limit} feuilles</span>
+              {usage.used} <span className="text-base font-semibold text-ink-2">/ {usage.limit} feuilles</span>
             </p>
             <div className="mt-3">
-              <QuotaBar used={mockQuota.used} limit={mockQuota.limit} />
+              <QuotaBar used={usage.used} limit={usage.limit} />
             </div>
             <p className="mt-2 text-sm text-ink-2">
-              Il vous reste {remaining} feuille{remaining > 1 ? "s" : ""} ce mois-ci. Remise à zéro le{" "}
-              {mockQuota.resetLabel}.
+              Il vous reste {usage.remaining} feuille{usage.remaining > 1 ? "s" : ""} ce mois-ci. Remise
+              à zéro le {formatDate(usage.resetsAt)}.
             </p>
             <Link href="/profil/quota" className={`${btnGhost} ${btnSmall} mt-4`}>
               Voir le détail du quota
@@ -55,10 +58,7 @@ export default function ProfilePage() {
               La suppression du compte efface définitivement vos espaces et vos feuilles.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Link href="/bienvenue" className={`${btnGhost} ${btnSmall}`}>
-                <Icon name="logout" className="size-4" />
-                Se déconnecter
-              </Link>
+              <LogoutButton />
               <Link
                 href="/profil/supprimer"
                 className={`${btnSmall} inline-flex min-h-11 items-center gap-1.5 rounded-full border border-red/40 px-3 font-semibold text-red no-underline hover:bg-red-soft`}
