@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-plume}
+      POSTGRES_DB: plume
+    volumes:
+      - plume-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d plume"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Applique db/migrations une fois la base prête, puis s'arrête.
+  migrate:
+    build:
+      context: .
+      target: builder
+    command: ["node", "scripts/migrate.mjs"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-plume}@db:5432/plume
+      DATABASE_SSL: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    env_file:
+      - path: .env.local
+        required: false
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-plume}@db:5432/plume
+      DATABASE_SSL: "false"
+      PHOTO_DIR: /app/.data/photos
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:${APP_PORT:-3010}:3000"
+    volumes:
+      - plume-photos:/app/.data/photos
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  plume-db:
+  plume-photos:

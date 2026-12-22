@@ -21,6 +21,23 @@ Avec Docker pour la base locale :
 docker run -d --name plume-postgres -e POSTGRES_PASSWORD=plume -e POSTGRES_DB=plume -p 55432:5432 postgres:16
 ```
 
+## Docker (application complète)
+
+```bash
+cp .env.example .env.local      # renseigner SIGNING_SECRET, AI_*… (DATABASE_URL est ignoré ici)
+docker compose up -d --build
+```
+
+Ouvrir [http://127.0.0.1:3010](http://127.0.0.1:3010). Le port se change avec `APP_PORT=8080 docker compose up -d`.
+
+La pile lance PostgreSQL 16, applique les migrations (service `migrate`, qui s'arrête ensuite) puis démarre l'application (image `runner` basée sur la sortie Next.js `standalone`). La base et les photos sont dans les volumes Docker `plume-db` et `plume-photos`. `.env.local` est lu par Compose pour les variables `AI_*`, `SIGNING_SECRET`, `QUOTA_MONTHLY_LIMIT`, `CRON_SECRET`, `EXPOSE_RESET_TOKEN` ; `DATABASE_URL` pointe toujours vers le service `db`.
+
+- `docker compose logs -f app` — journaux de l'application
+- `docker compose down` — arrête la pile (ajouter `-v` pour effacer les données)
+- `docker compose up -d --build` — reconstruit après une modification du code
+
+En production (`NODE_ENV=production`), le cookie de session a l'attribut `Secure` : utiliser HTTPS derrière un reverse proxy. `http://127.0.0.1` fonctionne dans les navigateurs récents.
+
 ## Variables d'environnement
 
 Voir `.env.example` : `DATABASE_URL`, `DATABASE_SSL`, `SIGNING_SECRET`, `PHOTO_DIR`, `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`, `QUOTA_MONTHLY_LIMIT`, `EXPOSE_RESET_TOKEN`, `CRON_SECRET`.
