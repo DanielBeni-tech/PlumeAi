@@ -36,6 +36,12 @@ const INIT_STATEMENTS = [
   "create index if not exists audit_log_created_idx on audit_log (created_at desc)",
 ];
 
+const RATE_LIMIT_STATEMENTS = [
+  "create table if not exists rate_limits (bucket_key text primary key, count integer not null default 0 check (count >= 0), reset_at text not null)",
+  "create index if not exists rate_limits_reset_idx on rate_limits (reset_at)",
+];
+
 export const D1_MIGRATIONS: { name: string; statements: string[] }[] = [
   { name: "001_init.sql", statements: INIT_STATEMENTS },
+  { name: "002_rate_limits.sql", statements: RATE_LIMIT_STATEMENTS },
 ];

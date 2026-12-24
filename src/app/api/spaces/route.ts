@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
     const user = await requireUser();
-    rateLimit(`space-create:${user.id}`, 30, 60 * 60 * 1000);
+    await rateLimit(`space-create:${user.id}`, 30, 60 * 60 * 1000);
     const body = await readJson(req);
     const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ").slice(0, 120) : "";
     if (!name) throw new ApiError(400, "invalid_input", "Indiquez un nom pour l'espace.");

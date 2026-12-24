@@ -65,7 +65,7 @@ Les écrans sont branchés sur l’API réelle : les pages lisent les données c
 - **Auth** : `POST /api/auth/signup`, `login`, `logout`, `forgot-password`, `reset-password`, `GET /api/auth/session`. Session par cookie `plume_session` (HttpOnly, SameSite=Lax, Secure en production), jetons hachés SHA-256 en base, mots de passe scrypt.
 - **Compte** : `GET/PATCH/DELETE /api/me`, `GET /api/usage`.
 - **Espaces** : `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/[id]`, `GET/DELETE /api/spaces/[id]/members[/userId]`, `POST /api/spaces/[id]/leave`, `GET/POST /api/spaces/[id]/invitations`, `DELETE .../invitations/[invId]`, `GET /api/invitations`, `POST /api/invitations/[id]/accept|decline`.
-- **Feuilles** : `GET/POST /api/spaces/[id]/sheets`, `PUT /api/uploads/[sheetId]` (URL signée), `GET /api/photos/[sheetId]` (URL signée), `GET/PATCH/DELETE /api/sheets/[id]`, `POST /api/sheets/[id]/extract|retry|validate|ask`, `PUT /api/sheets/[id]/rows`, `PATCH/DELETE /api/rows/[id]`. « ask » demande à l'IA de modifier toute la feuille selon une consigne libre (titre, colonnes, lignes) sans consommer le quota de feuilles.
+- **Feuilles** : `GET/POST /api/spaces/[id]/sheets`, `PUT /api/uploads/[sheetId]` (URL signée), `GET /api/photos/[sheetId]` (URL signée), `GET/PATCH/DELETE /api/sheets/[id]`, `POST /api/sheets/[id]/extract|retry|validate|ask`, `PUT /api/sheets/[id]/rows`, `PATCH/DELETE /api/rows/[id]`. « ask » demande à l'IA de modifier toute la feuille selon une consigne libre (titre, colonnes, lignes) sans consommer le quota de feuilles (20 requêtes/minute et 50 par jour et par compte).
 - **Exports** : `POST /api/spaces/[id]/exports` (xlsx/csv pour les espaces « tableau », docx/pdf pour « pages » ; `fileMode=multiple` → ZIP), `GET /api/exports/[id]`, `GET /api/exports/[id]/download?exp=&sig=`.
 - **Divers** : `GET /api/search?q=`, `POST /api/jobs/purge` (en-tête `Authorization: Bearer $CRON_SECRET`).
 
@@ -86,7 +86,8 @@ Les écrans sont branchés sur l’API réelle : les pages lisent les données c
 - Rôles : le propriétaire gère l'espace et les membres ; l'auteur ou le propriétaire modifie une feuille ; les autres membres lisent seulement. Un non-membre reçoit 404.
 - Quota mensuel (`QUOTA_MONTHLY_LIMIT`, défaut 10) réservé atomiquement avant l'appel IA et remboursé en cas d'échec.
 - Exports : CSV avec BOM et `;`, cellules neutralisées contre l'injection de formules (`=`, `+`, `-`, `@`) ; seules les feuilles validées sont exportées.
-- Contrôle d'origine (CSRF), limitation de débit en mémoire, erreurs homogènes sans trace technique, journal d'audit sans contenu extrait.
+- Contrôle d'origine strict (CSRF), limitation de débit partagée en base (D1 / PostgreSQL), erreurs homogènes sans trace technique, journal d'audit sans contenu extrait.
+- Changement de mot de passe via `PATCH /api/me` : mot de passe actuel exigé (`currentPassword`), autres sessions fermées.
 - Réinitialisation de mot de passe : jeton à usage unique (1 h), toutes les sessions sont invalidées. L'envoi d'email réel reste à brancher ; `EXPOSE_RESET_TOKEN=true` renvoie le jeton en développement.
 
 ## Documentation

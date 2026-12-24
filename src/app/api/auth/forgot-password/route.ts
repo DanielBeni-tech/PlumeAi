@@ -10,7 +10,7 @@ import { assertSameOrigin, errorResponse, json, readJson, clientIp, rateLimit } 
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    rateLimit(`forgot:${clientIp(req)}`, 10, 15 * 60 * 1000);
+    await rateLimit(`forgot:${clientIp(req)}`, 10, 15 * 60 * 1000);
     const body = await readJson(req);
     const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
     const message = "Si un compte existe pour cet email, un lien de réinitialisation a été envoyé.";

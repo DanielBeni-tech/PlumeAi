@@ -11,14 +11,14 @@ import { ApiError, assertSameOrigin, clientIp, errorResponse, json, rateLimit, r
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    rateLimit(`login-ip:${clientIp(req)}`, 30, 15 * 60 * 1000);
+    await rateLimit(`login-ip:${clientIp(req)}`, 30, 15 * 60 * 1000);
     const body = await readJson(req);
     const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
     const password = typeof body.password === "string" ? body.password : "";
     if (!isValidEmail(email) || !password) {
       throw new ApiError(400, "invalid_input", "Renseignez votre email et votre mot de passe.");
     }
-    rateLimit(`login-email:${email}`, 10, 15 * 60 * 1000);
+    await rateLimit(`login-email:${email}`, 10, 15 * 60 * 1000);
 
     const rows = await query<{
       id: string;

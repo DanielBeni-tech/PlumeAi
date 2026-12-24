@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { query } from "./db";
 
 export class ApiError extends Error {
   status: number;
@@ -65,7 +66,12 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
 /** Vérifie que les requêtes qui modifient l'état viennent bien du même site (protection CSRF). */
 export function assertSameOrigin(req: Request): void {
   const origin = req.headers.get("origin");
-  if (!origin) return;
+  if (!origin) {
+    // Sans en-tête Origin, on accepte seulement un navigateur qui signale explicitement le même site.
+    const fetchSite = req.headers.get("sec-fetch-site");
+    if (fetchSite === "same-origin" || fetchSite === "none") return;
+    throw new ApiError(403, "forbidden", "Origine non autorisée.");
+  }
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
   let originHost = "";
   try {
@@ -78,24 +84,26 @@ export function assertSameOrigin(req: Request): void {
   }
 }
 
-type Bucket = { count: number; resetAt: number };
-const globalForRate = globalThis as unknown as { plumeRateBuckets?: Map<string, Bucket> };
-
-/** Limitation de débit simple en mémoire (par instance) : fenêtre fixe. */
-export function rateLimit(key: string, limit: number, windowMs: number): void {
-  const buckets = (globalForRate.plumeRateBuckets ??= new Map<string, Bucket>());
-  const now = Date.now();
-  const bucket = buckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    if (buckets.size > 5000) {
-      for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
-    }
-    return;
-  }
-  bucket.count += 1;
-  if (bucket.count > limit) {
+/**
+ * Limitation de débit en fenêtre fixe, stockée en base (D1 ou PostgreSQL) :
+ * le compteur est partagé entre toutes les instances.
+ */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<void> {
+  const resetAt = new Date(Date.now() + windowMs);
+  const rows = await query<{ count: number }>(
+    `insert into rate_limits (bucket_key, count, reset_at) values ($1, 1, $2)
+     on conflict (bucket_key) do update
+       set count = case when rate_limits.reset_at <= now() then 1 else rate_limits.count + 1 end,
+           reset_at = case when rate_limits.reset_at <= now() then $2 else rate_limits.reset_at end
+     returning count`,
+    [key, resetAt],
+  );
+  const count = Number(rows[0]?.count ?? 0);
+  if (count > limit) {
     throw new ApiError(429, "rate_limited", "Trop de requêtes. Patientez un instant puis réessayez.");
+  }
+  if (count === 1 && Math.random() < 0.05) {
+    void query("delete from rate_limits where reset_at <= now()").catch(() => {});
   }
 }
 

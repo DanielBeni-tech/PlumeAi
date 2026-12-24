@@ -59,7 +59,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const user = await requireUser();
     const spaceId = requireUuid((await ctx.params).id, "identifiant d'espace");
     await requireMembership(user.id, spaceId);
-    rateLimit(`export:${user.id}`, 30, 60 * 60 * 1000);
+    await rateLimit(`export:${user.id}`, 30, 60 * 60 * 1000);
 
     const spaces = await query<{ name: string; output_mode: "table" | "pages" }>(
       "select name, output_mode from spaces where id = $1",

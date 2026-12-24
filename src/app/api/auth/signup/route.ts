@@ -12,7 +12,7 @@ import { ApiError, assertSameOrigin, clientIp, errorResponse, json, rateLimit, r
 export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
-    rateLimit(`signup:${clientIp(req)}`, 10, 60 * 60 * 1000);
+    await rateLimit(`signup:${clientIp(req)}`, 10, 60 * 60 * 1000);
     const body = await readJson(req);
     const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ").slice(0, 120) : "";
     if (name.length < 1) throw new ApiError(400, "invalid_input", "Indiquez votre nom.");

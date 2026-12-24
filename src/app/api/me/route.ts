@@ -1,8 +1,16 @@
 import { query } from "@/server/db";
-import { destroySession, hashPassword, requireUser, revokeOtherSessions, toSessionUser, validatePassword } from "@/server/auth";
+import {
+  destroySession,
+  hashPassword,
+  requireUser,
+  revokeOtherSessions,
+  toSessionUser,
+  validatePassword,
+  verifyPassword,
+} from "@/server/auth";
 import { getUsage } from "@/server/quota";
 import { deleteSpacePhotos } from "@/server/storage";
-import { ApiError, assertSameOrigin, errorResponse, json, readJson } from "@/server/http";
+import { ApiError, assertSameOrigin, errorResponse, json, rateLimit, readJson } from "@/server/http";
 
 export async function GET() {
   try {
@@ -43,7 +51,19 @@ export async function PATCH(req: Request) {
       add("default_output_mode", body.defaultOutputMode);
     }
     if (body.newPassword !== undefined) {
+      await rateLimit(`password-change:${user.id}`, 10, 15 * 60 * 1000);
       const password = validatePassword(body.newPassword);
+      const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
+      if (!currentPassword) {
+        throw new ApiError(400, "invalid_input", "Entrez votre mot de passe actuel.");
+      }
+      const current = await query<{ password_hash: string }>(
+        "select password_hash from profiles where id = $1",
+        [user.id],
+      );
+      if (!current[0] || !verifyPassword(currentPassword, current[0].password_hash)) {
+        throw new ApiError(401, "unauthenticated", "Le mot de passe actuel est incorrect.");
+      }
       add("password_hash", hashPassword(password));
     }
     if (sets.length === 0) throw new ApiError(400, "invalid_input", "Aucune modification fournie.");

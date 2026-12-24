@@ -27,6 +27,7 @@ export async function POST(req: Request) {
     const invitations = await query(
       "delete from invitations where status in ('expired', 'revoked', 'declined', 'accepted') and responded_at < now() - interval '90 days' returning id",
     );
+    const rateLimits = await query("delete from rate_limits where reset_at <= now() returning bucket_key");
     return json({
       ok: true,
       purged: {
@@ -34,6 +35,7 @@ export async function POST(req: Request) {
         sessions: sessions.length,
         passwordResets: resets.length,
         invitations: invitations.length,
+        rateLimits: rateLimits.length,
       },
     });
   } catch (error) {

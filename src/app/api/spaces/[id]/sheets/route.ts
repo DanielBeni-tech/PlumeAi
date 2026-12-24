@@ -48,7 +48,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const user = await requireUser();
     const spaceId = requireUuid((await ctx.params).id, "identifiant d'espace");
     await requireMembership(user.id, spaceId);
-    rateLimit(`sheet-create:${user.id}`, 60, 60 * 60 * 1000);
+    await rateLimit(`sheet-create:${user.id}`, 60, 60 * 60 * 1000);
     const body = await readJson(req);
     const title = typeof body.title === "string" ? body.title.trim().replace(/\s+/g, " ").slice(0, 200) : "";
     if (!title) throw new ApiError(400, "invalid_input", "Indiquez un titre pour la feuille.");

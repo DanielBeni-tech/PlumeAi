@@ -61,7 +61,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const spaceId = requireUuid((await ctx.params).id, "identifiant d'espace");
     const membership = await requireMembership(user.id, spaceId);
     requireOwner(membership);
-    rateLimit(`invite:${spaceId}`, 20, 60 * 60 * 1000);
+    await rateLimit(`invite:${spaceId}`, 20, 60 * 60 * 1000);
     const body = await readJson(req);
     const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
     if (!isValidEmail(email)) throw new ApiError(400, "invalid_input", "Adresse email invalide.");
