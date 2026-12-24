@@ -10,8 +10,11 @@
     "postinstall": "node scripts/patch-opennext.mjs",
     "db:migrate": "node scripts/migrate.mjs"
   },
+  "overrides": {
+    "unzipper": "0.12.5",
+    "uuid": "11.1.1"
+  },
   "dependencies": {
-    "@supabase/server": "^1.10.0",
     "docx": "^9.18.0",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2",

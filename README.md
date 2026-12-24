@@ -2,7 +2,7 @@
 
 Plume AI transforme les photos, scans ou captures de feuilles (manuscrites ou imprimées : listes de noms, tableaux simples) en données numériques propres, corrigeables et exportables.
 
-Interface web responsive (téléphone et ordinateur) construite avec Next.js, TypeScript et Tailwind CSS. Back-end intégré : PostgreSQL, comptes, espaces partagés, lecture IA, exports réels.
+Interface web responsive (téléphone et ordinateur) construite avec Next.js, TypeScript et Tailwind CSS. Back-end intégré : PostgreSQL en local ou Cloudflare D1 en production, comptes, espaces partagés, lecture IA, exports réels.
 
 ## Démarrer
 
@@ -38,6 +38,13 @@ La pile lance PostgreSQL 16, applique les migrations (service `migrate`, qui s'a
 
 En production (`NODE_ENV=production`), le cookie de session a l'attribut `Secure` : utiliser HTTPS derrière un reverse proxy. `http://127.0.0.1` fonctionne dans les navigateurs récents.
 
+## Base de données
+
+- **Production (Freebuff Sites / Cloudflare Workers)** : base D1 (binding `DB`). Le schéma SQLite (`src/server/d1-schema.ts`) est créé automatiquement au premier accès ; aucune migration manuelle n'est nécessaire.
+- **Local (Docker / `next dev`)** : PostgreSQL via `DATABASE_URL` et `npm run db:migrate`.
+
+Les requêtes sont écrites pour les deux moteurs ; `src/server/db.ts` choisit D1 dès que le binding `DB` existe, sinon PostgreSQL.
+
 ## Variables d'environnement
 
 Voir `.env.example` : `DATABASE_URL`, `DATABASE_SSL`, `SIGNING_SECRET`, `PHOTO_DIR`, `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`, `QUOTA_MONTHLY_LIMIT`, `EXPOSE_RESET_TOKEN`, `CRON_SECRET`.
@@ -58,7 +65,7 @@ Les écrans sont branchés sur l’API réelle : les pages lisent les données c
 - **Auth** : `POST /api/auth/signup`, `login`, `logout`, `forgot-password`, `reset-password`, `GET /api/auth/session`. Session par cookie `plume_session` (HttpOnly, SameSite=Lax, Secure en production), jetons hachés SHA-256 en base, mots de passe scrypt.
 - **Compte** : `GET/PATCH/DELETE /api/me`, `GET /api/usage`.
 - **Espaces** : `GET/POST /api/spaces`, `GET/PATCH/DELETE /api/spaces/[id]`, `GET/DELETE /api/spaces/[id]/members[/userId]`, `POST /api/spaces/[id]/leave`, `GET/POST /api/spaces/[id]/invitations`, `DELETE .../invitations/[invId]`, `GET /api/invitations`, `POST /api/invitations/[id]/accept|decline`.
-- **Feuilles** : `GET/POST /api/spaces/[id]/sheets`, `PUT /api/uploads/[sheetId]` (URL signée), `GET /api/photos/[sheetId]` (URL signée), `GET/PATCH/DELETE /api/sheets/[id]`, `POST /api/sheets/[id]/extract|retry|validate`, `PUT /api/sheets/[id]/rows`, `PATCH/DELETE /api/rows/[id]`.
+- **Feuilles** : `GET/POST /api/spaces/[id]/sheets`, `PUT /api/uploads/[sheetId]` (URL signée), `GET /api/photos/[sheetId]` (URL signée), `GET/PATCH/DELETE /api/sheets/[id]`, `POST /api/sheets/[id]/extract|retry|validate|ask`, `PUT /api/sheets/[id]/rows`, `PATCH/DELETE /api/rows/[id]`. « ask » demande à l'IA de modifier toute la feuille selon une consigne libre (titre, colonnes, lignes) sans consommer le quota de feuilles.
 - **Exports** : `POST /api/spaces/[id]/exports` (xlsx/csv pour les espaces « tableau », docx/pdf pour « pages » ; `fileMode=multiple` → ZIP), `GET /api/exports/[id]`, `GET /api/exports/[id]/download?exp=&sig=`.
 - **Divers** : `GET /api/search?q=`, `POST /api/jobs/purge` (en-tête `Authorization: Bearer $CRON_SECRET`).
 
@@ -77,7 +84,7 @@ Les écrans sont branchés sur l’API réelle : les pages lisent les données c
 - Photos stockées hors du dossier public (`PHOTO_DIR`, par défaut `.data/photos`), servies seulement via URL signée HMAC à durée courte et après contrôle d'appartenance. Le type est détecté par les premiers octets (JPEG, PNG, WebP), 8 Mo maximum.
 - La photo est supprimée du disque dès la validation de la feuille.
 - Rôles : le propriétaire gère l'espace et les membres ; l'auteur ou le propriétaire modifie une feuille ; les autres membres lisent seulement. Un non-membre reçoit 404.
-- Quota mensuel (`QUOTA_MONTHLY_LIMIT`, défaut 50) réservé atomiquement avant l'appel IA et remboursé en cas d'échec.
+- Quota mensuel (`QUOTA_MONTHLY_LIMIT`, défaut 10) réservé atomiquement avant l'appel IA et remboursé en cas d'échec.
 - Exports : CSV avec BOM et `;`, cellules neutralisées contre l'injection de formules (`=`, `+`, `-`, `@`) ; seules les feuilles validées sont exportées.
 - Contrôle d'origine (CSRF), limitation de débit en mémoire, erreurs homogènes sans trace technique, journal d'audit sans contenu extrait.
 - Réinitialisation de mot de passe : jeton à usage unique (1 h), toutes les sessions sont invalidées. L'envoi d'email réel reste à brancher ; `EXPOSE_RESET_TOKEN=true` renvoie le jeton en développement.

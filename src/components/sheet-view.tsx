@@ -245,6 +245,77 @@ function EditableRows({
   );
 }
 
+function AskAiPanel({
+  value,
+  onChange,
+  onSubmit,
+  asking,
+  notice,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  asking: boolean;
+  notice: string;
+}) {
+  return (
+    <section
+      className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5"
+      aria-labelledby="ask-ai-title"
+    >
+      <h2 id="ask-ai-title" className="flex items-center gap-2 text-base font-bold">
+        <Icon name="sparkles" className="size-5 text-blue" />
+        Demander à l’IA
+      </h2>
+      <p className="mt-1 text-sm text-ink-2">
+        Décrivez une modification pour toute la feuille : ajouter ou supprimer des lignes ou des
+        colonnes, trier, corriger l’orthographe, changer le titre…
+      </p>
+      <form
+        className="mt-3 grid gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+      >
+        <label htmlFor="ask-ai-input" className="sr-only">
+          Votre demande à l’IA
+        </label>
+        <textarea
+          id="ask-ai-input"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          maxLength={1000}
+          rows={2}
+          disabled={asking}
+          placeholder="Ex. : Trie les lignes par nom et ajoute une colonne « Présent »."
+          className="min-h-20 w-full resize-y rounded-xl border border-line-strong bg-surface px-3 py-2 text-base disabled:bg-paper"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm text-ink-2">N’utilise pas votre quota de feuilles.</span>
+          <button
+            type="submit"
+            disabled={asking || value.trim() === ""}
+            className={btnPrimary}
+          >
+            <Icon name="sparkles" className="size-5" />
+            {asking ? "L’IA modifie la feuille…" : "Demander à l’IA"}
+          </button>
+        </div>
+      </form>
+      {notice && (
+        <p
+          role="status"
+          className="mt-3 flex items-start gap-1.5 rounded-xl bg-green-soft px-3 py-2 text-sm font-semibold text-green-hover"
+        >
+          <Icon name="check" className="mt-0.5 size-4 shrink-0" />
+          {notice}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
   const router = useRouter();
   const [sheet, setSheet] = useState<SheetDetailView>(initial);
@@ -256,6 +327,9 @@ export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
   const [zoom, setZoom] = useState(1);
   const [editing, setEditing] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [askPrompt, setAskPrompt] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [askNotice, setAskNotice] = useState("");
   const photoDialogRef = useRef<HTMLDialogElement>(null);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -430,6 +504,46 @@ export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
     setRows(next);
     if (!hadTemp) return;
     // Rien à enregistrer pour une ligne vide.
+  }
+
+  async function askAI() {
+    const instruction = askPrompt.trim();
+    if (!instruction || asking) return;
+    setAsking(true);
+    setError("");
+    setAskNotice("");
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    try {
+      if (versionRef.current !== savedVersionRef.current) {
+        const ok = await persist();
+        if (!ok) return;
+      }
+      const res = await apiFetch<{ sheet: SheetDetailView; summary: string }>(
+        `/api/sheets/${initial.id}/ask`,
+        { method: "POST", body: { instruction } },
+      );
+      sheetRef.current = res.sheet;
+      setSheet(res.sheet);
+      titleRef.current = res.sheet.title;
+      setTitle(res.sheet.title);
+      const drafts = res.sheet.rows.map(toDraft);
+      rowsRef.current = drafts;
+      setRows(drafts);
+      versionRef.current = 0;
+      savedVersionRef.current = 0;
+      titleDirtyRef.current = false;
+      rowsDirtyRef.current = false;
+      setSaveState("idle");
+      setAskPrompt("");
+      setAskNotice(
+        res.summary ? `L’IA a modifié la feuille : ${res.summary}` : "L’IA a modifié la feuille.",
+      );
+      router.refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setAsking(false);
+    }
   }
 
   async function validate() {
@@ -718,6 +832,18 @@ export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
             </div>
 
             {sheet.canEdit && (
+              <div className="mt-4 max-w-[48rem]">
+                <AskAiPanel
+                  value={askPrompt}
+                  onChange={setAskPrompt}
+                  onSubmit={() => void askAI()}
+                  asking={asking}
+                  notice={askNotice}
+                />
+              </div>
+            )}
+
+            {sheet.canEdit && (
               <div className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-line bg-surface/95 pt-3 pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] backdrop-blur-md">
                 <p className="m-0 flex max-w-[34ch] items-center gap-1.5 text-sm text-ink-2 max-[479px]:hidden">
                   <Icon name="lock" className="size-4 shrink-0" />
@@ -872,6 +998,17 @@ export function SheetViewClient({ initial }: { initial: SheetDetailView }) {
                     Fermer
                   </button>
                 </div>
+              </div>
+            )}
+            {sheet.canEdit && (
+              <div className="mt-4 max-w-[48rem]">
+                <AskAiPanel
+                  value={askPrompt}
+                  onChange={setAskPrompt}
+                  onSubmit={() => void askAI()}
+                  asking={asking}
+                  notice={askNotice}
+                />
               </div>
             )}
           </div>

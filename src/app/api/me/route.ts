@@ -1,6 +1,7 @@
 import { query } from "@/server/db";
-import { destroySession, hashPassword, requireUser, toSessionUser, validatePassword } from "@/server/auth";
+import { destroySession, hashPassword, requireUser, revokeOtherSessions, toSessionUser, validatePassword } from "@/server/auth";
 import { getUsage } from "@/server/quota";
+import { deleteSpacePhotos } from "@/server/storage";
 import { ApiError, assertSameOrigin, errorResponse, json, readJson } from "@/server/http";
 
 export async function GET() {
@@ -58,6 +59,7 @@ export async function PATCH(req: Request) {
        returning id, email, name, language, default_output_mode, created_at`,
       params,
     );
+    if (body.newPassword !== undefined) await revokeOtherSessions(user.id);
     return json({ user: toSessionUser(rows[0]) });
   } catch (error) {
     return errorResponse(error);
@@ -74,7 +76,6 @@ export async function DELETE(req: Request) {
       throw new ApiError(400, "invalid_input", "Confirmez la suppression avec l'adresse email de votre compte.");
     }
     const owned = await query<{ id: string }>("select id from spaces where owner_id = $1", [user.id]);
-    const { deleteSpacePhotos } = await import("@/server/storage");
     for (const space of owned) await deleteSpacePhotos(space.id);
     // Les espaces possédés sont supprimés ; les espaces partagés restent aux autres membres.
     await query("delete from spaces where owner_id = $1", [user.id]);

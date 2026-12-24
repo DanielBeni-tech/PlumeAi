@@ -305,7 +305,7 @@ export async function searchForUser(userId: string, rawQuery: string): Promise<S
          join sheets sh on sh.id = r.sheet_id
          join spaces s on s.id = sh.space_id
          join space_members m on m.space_id = sh.space_id and m.user_id = $2
-        where r.cells::text ilike $1 escape '\\'
+        where lower(r.cells::text) like lower($1) escape '\\'
         order by r.updated_at desc
         limit 20`,
       [pattern, userId],

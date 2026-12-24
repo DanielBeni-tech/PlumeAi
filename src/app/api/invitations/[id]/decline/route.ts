@@ -11,7 +11,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const user = await requireUser();
     const invitationId = requireUuid((await ctx.params).id, "identifiant d'invitation");
     const rows = await query<{ id: string; email: string; status: string; expires_at: Date }>(
-      "select id, email, status, expires_at from invitations where id = $1 for update",
+      "select id, email, status, expires_at from invitations where id = $1",
       [invitationId],
     );
     const invitation = rows[0];

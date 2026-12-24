@@ -1,7 +1,8 @@
-import { query, withTransaction } from "./db";
+import { randomUUID } from "node:crypto";
+import { batch, query, type DbStatement } from "./db";
 import { ApiError } from "./http";
 import { audit, requireSheetAccess, type SheetAccess } from "./access";
-import { extractSheet } from "./ai";
+import { editSheetWithAI, extractSheet } from "./ai";
 import { refundUsage, reserveUsage, getUsage } from "./quota";
 import {
   deletePhoto,
@@ -84,6 +85,45 @@ async function fetchRows(sheetId: string): Promise<RowDb[]> {
     "select id, position, cells, confidence, doubt from sheet_rows where sheet_id = $1 order by position asc, id asc",
     [sheetId],
   );
+}
+
+type RowInsert = {
+  id?: string;
+  position: number;
+  cells: string[];
+  confidence: number | null;
+  doubt: boolean;
+};
+
+/**
+ * Prépare les insertions de lignes par paquets de 13 (91 paramètres au maximum),
+ * sous la limite de 100 paramètres liés par requête de D1.
+ */
+function insertRowsStatements(sheetId: string, rows: RowInsert[], userId: string): DbStatement[] {
+  const statements: DbStatement[] = [];
+  const chunkSize = 13;
+  for (let start = 0; start < rows.length; start += chunkSize) {
+    const chunk = rows.slice(start, start + chunkSize);
+    const params: unknown[] = [];
+    const tuples = chunk.map((row, i) => {
+      const base = i * 7;
+      params.push(
+        row.id ?? randomUUID(),
+        sheetId,
+        row.position,
+        JSON.stringify(row.cells),
+        row.confidence,
+        row.doubt,
+        userId,
+      );
+      return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7})`;
+    });
+    statements.push({
+      text: `insert into sheet_rows (id, sheet_id, position, cells, confidence, doubt, updated_by) values ${tuples.join(", ")}`,
+      params,
+    });
+  }
+  return statements;
 }
 
 export async function loadSheetDetail(userId: string, sheetId: string) {
@@ -175,28 +215,26 @@ export async function runExtraction(userId: string, sheetId: string) {
   try {
     period = await reserveUsage(userId);
     const extraction = await extractSheet(image, mime);
-    await withTransaction(async (client) => {
-      await client.query("delete from sheet_rows where sheet_id = $1", [sheetId]);
-      if (extraction.rows.length > 0) {
-        // Insertion groupée : un seul aller-retour SQL pour toutes les lignes lues.
-        const params: unknown[] = [];
-        const tuples = extraction.rows.map((row, i) => {
-          const base = i * 6;
-          params.push(sheetId, i, JSON.stringify(row.cells), row.confidence, row.doubt, userId);
-          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
-        });
-        await client.query(
-          `insert into sheet_rows (sheet_id, position, cells, confidence, doubt, updated_by) values ${tuples.join(", ")}`,
-          params,
-        );
-      }
-      await client.query(
-        `update sheets set status = 'needs_review', kind = $2, columns = $3,
+    const statements: DbStatement[] = [{ text: "delete from sheet_rows where sheet_id = $1", params: [sheetId] }];
+    statements.push(
+      ...insertRowsStatements(
+        sheetId,
+        extraction.rows.map((row, i) => ({
+          position: i,
+          cells: row.cells,
+          confidence: row.confidence,
+          doubt: row.doubt,
+        })),
+        userId,
+      ),
+    );
+    statements.push({
+      text: `update sheets set status = 'needs_review', kind = $2, columns = $3,
                 title = coalesce($4, title), failure_reason = null, updated_at = now()
           where id = $1`,
-        [sheetId, extraction.kind, JSON.stringify(extraction.columns), extraction.title],
-      );
+      params: [sheetId, extraction.kind, JSON.stringify(extraction.columns), extraction.title],
     });
+    await batch(statements);
     await audit(userId, "sheet.extract", "sheet", sheetId, { rows: extraction.rows.length });
     return loadSheetDetail(userId, sheetId);
   } catch (error) {
@@ -273,41 +311,71 @@ export async function replaceRows(
   );
   const previous = new Map(existing.map((r) => [r.id, r]));
 
-  await withTransaction(async (client) => {
-    await client.query("delete from sheet_rows where sheet_id = $1", [sheetId]);
-    for (const row of prepared) {
-      const prev = row.id ? previous.get(row.id) : undefined;
-      if (prev) {
-        // Ligne existante : on garde son identifiant, sa confiance et son doute si le texte n'a pas changé.
-        const unchanged =
-          prev.cells.length === row.cells.length && prev.cells.every((cell, i) => cell === row.cells[i]);
-        await client.query(
-          `insert into sheet_rows (id, sheet_id, position, cells, confidence, doubt, updated_by)
-           values ($1, $2, $3, $4, $5, $6, $7)`,
-          [
-            prev.id,
-            sheetId,
-            row.position,
-            JSON.stringify(row.cells),
-            unchanged ? prev.confidence : null,
-            unchanged ? prev.doubt : false,
-            userId,
-          ],
-        );
-      } else {
-        await client.query(
-          `insert into sheet_rows (sheet_id, position, cells, confidence, doubt, updated_by)
-           values ($1, $2, $3, null, false, $4)`,
-          [sheetId, row.position, JSON.stringify(row.cells), userId],
-        );
-      }
+  const inserts: RowInsert[] = prepared.map((row) => {
+    const prev = row.id ? previous.get(row.id) : undefined;
+    if (prev) {
+      // Ligne existante : on garde son identifiant, sa confiance et son doute si le texte n'a pas changé.
+      const unchanged =
+        prev.cells.length === row.cells.length && prev.cells.every((cell, i) => cell === row.cells[i]);
+      return {
+        id: prev.id,
+        position: row.position,
+        cells: row.cells,
+        confidence: unchanged ? prev.confidence : null,
+        doubt: unchanged ? prev.doubt : false,
+      };
     }
-    await client.query("update sheets set columns = $2, updated_at = now() where id = $1", [
-      sheetId,
-      JSON.stringify(columns),
-    ]);
+    return { position: row.position, cells: row.cells, confidence: null, doubt: false };
   });
+  await batch([
+    { text: "delete from sheet_rows where sheet_id = $1", params: [sheetId] },
+    ...insertRowsStatements(sheetId, inserts, userId),
+    {
+      text: "update sheets set columns = $2, updated_at = now() where id = $1",
+      params: [sheetId, JSON.stringify(columns)],
+    },
+  ]);
   return loadSheetDetail(userId, sheetId);
+}
+
+/** Demande à l'IA de modifier la feuille (titre, colonnes, lignes) selon une consigne libre. */
+export async function askSheetAI(userId: string, sheetId: string, instructionInput: unknown) {
+  const access = await requireSheetAccess(userId, sheetId, true);
+  if (access.status !== "needs_review" && access.status !== "validated") {
+    throw new ApiError(409, "conflict", "Cette feuille ne peut pas être modifiée dans son état actuel.");
+  }
+  const instruction = typeof instructionInput === "string" ? instructionInput.trim().slice(0, 1000) : "";
+  if (!instruction) throw new ApiError(400, "invalid_input", "Décrivez la modification souhaitée.");
+
+  const sheets = await query<{ title: string; columns: string[] }>(
+    "select title, columns from sheets where id = $1",
+    [sheetId],
+  );
+  if (!sheets[0]) throw new ApiError(404, "not_found", "Feuille introuvable.");
+  const currentRows = await fetchRows(sheetId);
+  const edit = await editSheetWithAI({
+    title: sheets[0].title,
+    columns: sheets[0].columns ?? ["Nom"],
+    rows: currentRows.map((row) => row.cells),
+    instruction,
+  });
+  const title = edit.title || sheets[0].title;
+
+  const editStatements: DbStatement[] = [{ text: "delete from sheet_rows where sheet_id = $1", params: [sheetId] }];
+  editStatements.push(
+    ...insertRowsStatements(
+      sheetId,
+      edit.rows.map((cells, i) => ({ position: i, cells, confidence: null, doubt: false })),
+      userId,
+    ),
+  );
+  editStatements.push({
+    text: "update sheets set title = $2, columns = $3, kind = $4, updated_at = now() where id = $1",
+    params: [sheetId, title, JSON.stringify(edit.columns), edit.kind],
+  });
+  await batch(editStatements);
+  await audit(userId, "sheet.ai_edit", "sheet", sheetId, { rows: edit.rows.length });
+  return { sheet: await loadSheetDetail(userId, sheetId), summary: edit.summary };
 }
 
 export async function updateRow(userId: string, rowId: string, cellsInput: unknown) {

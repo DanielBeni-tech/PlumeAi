@@ -25,7 +25,8 @@ export type IconName =
   | "pencil"
   | "clock"
   | "arrowUp"
-  | "arrowDown";
+  | "arrowDown"
+  | "sparkles";
 
 const paths: Record<IconName, ReactNode> = {
   back: <path d="M19 12H5M11 18l-6-6 6-6" />,
@@ -118,6 +119,12 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   pencil: <path d="M4 20h4L20 8l-4-4L4 16v4ZM13.5 6.5l4 4" />,
+  sparkles: (
+    <>
+      <path d="M11 4l1.7 4.3L17 10l-4.3 1.7L11 16l-1.7-4.3L5 10l4.3-1.7L11 4Z" />
+      <path d="M18.5 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" />
+    </>
+  ),
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />

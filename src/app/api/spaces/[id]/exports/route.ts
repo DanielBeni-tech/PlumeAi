@@ -13,6 +13,13 @@ const FORMATS_BY_MODE: Record<"table" | "pages", ExportFormat[]> = {
   pages: ["docx", "pdf"],
 };
 
+/** D1 accepte au maximum 100 paramètres liés par requête : on découpe les listes d'identifiants. */
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
 type ExportRow = {
   id: string;
   space_id: string;
@@ -82,11 +89,20 @@ export async function POST(req: Request, ctx: Ctx) {
         throw new ApiError(400, "invalid_input", "Le champ « sheetIds » doit être une liste d'identifiants.");
       }
       requestedIds = body.sheetIds as string[];
-      if (requestedIds.length > 200) throw new ApiError(400, "invalid_input", "Trop de feuilles demandées.");
+      if (requestedIds.length > 90) throw new ApiError(400, "invalid_input", "Trop de feuilles demandées (90 maximum).");
       for (const id of requestedIds) requireUuid(id, "identifiant de feuille");
     }
 
     // Seules les feuilles validées de cet espace sont exportées.
+    if (requestedIds && requestedIds.length === 0) {
+      throw new ApiError(400, "invalid_input", "Aucune feuille validée à exporter.");
+    }
+    const sheetParams: unknown[] = [spaceId];
+    let sheetFilter = "";
+    if (requestedIds) {
+      sheetFilter = ` and id in (${requestedIds.map((_, i) => `$${i + 2}`).join(", ")})`;
+      sheetParams.push(...requestedIds);
+    }
     const sheetsRows = await query<{
       id: string;
       title: string;
@@ -94,19 +110,23 @@ export async function POST(req: Request, ctx: Ctx) {
       columns: string[];
     }>(
       `select id, title, kind, columns from sheets
-        where space_id = $1 and status = 'validated'
-          and ($2::uuid[] is null or id = any($2::uuid[]))
+        where space_id = $1 and status = 'validated'${sheetFilter}
         order by validated_at asc nulls last, created_at asc`,
-      [spaceId, requestedIds],
+      sheetParams,
     );
     if (sheetsRows.length === 0) {
       throw new ApiError(400, "invalid_input", "Aucune feuille validée à exporter.");
     }
-    const rows = await query<{ sheet_id: string; cells: string[] }>(
-      `select sheet_id, cells from sheet_rows
-        where sheet_id = any($1::uuid[]) order by position asc, id asc`,
-      [sheetsRows.map((s) => s.id)],
-    );
+    const rows: { sheet_id: string; cells: string[] }[] = [];
+    for (const ids of chunk(sheetsRows.map((s) => s.id), 90)) {
+      const part = await query<{ sheet_id: string; cells: string[] }>(
+        `select sheet_id, cells from sheet_rows
+          where sheet_id in (${ids.map((_, i) => `$${i + 1}`).join(", ")})
+          order by position asc, id asc`,
+        ids,
+      );
+      rows.push(...part);
+    }
     const bySheet = new Map<string, string[][]>();
     for (const row of rows) {
       const list = bySheet.get(row.sheet_id) ?? [];

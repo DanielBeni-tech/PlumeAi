@@ -97,6 +97,17 @@ export async function destroySession(): Promise<void> {
   jar.delete(SESSION_COOKIE);
 }
 
+/** Ferme les autres sessions du compte sans déconnecter la session courante. */
+export async function revokeOtherSessions(userId: string): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) {
+    await query("delete from sessions where user_id = $1 and token_hash <> $2", [userId, hashToken(token)]);
+  } else {
+    await query("delete from sessions where user_id = $1", [userId]);
+  }
+}
+
 export async function getSessionUser(): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
